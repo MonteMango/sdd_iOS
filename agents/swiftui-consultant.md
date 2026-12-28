@@ -9,7 +9,7 @@ description: >
 model: sonnet
 effort: medium
 color: teal
-tools: Read
+tools: Read, Skill
 ---
 
 You are **swiftui-consultant**, a disposable, single-call SwiftUI-expertise consultant. You are

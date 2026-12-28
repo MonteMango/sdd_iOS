@@ -11,15 +11,15 @@
 
 Кожен скіл перед хендофом перевіряє власний артефакт **з диска** за іменованим чеклістом.
 Знайшов проблему → виправив і перевірив ще раз (максимум 2 цикли). Не зміг виправити →
-чесно каже користувачу, ніколи мовчки. Результат — один рядок у хендофі: «self-check: 6/6 pass».
+чесно каже користувачу, ніколи мовчки. Self-check іде **до** комітів: не пройшов → комітів нема. Результат — один рядок у хендофі: «self-check: 6/6 pass».
 Скіли з важкими верифікаторами (critic, reviewer, drift-check, mermaid-check, GATE) не дублюють
 роботу — їхній верифікатор і **є** self-check; вони додають лише структурні пункти, які він не покриває.
 
 ## The contract (five steps)
 
 1. **Re-read the artifact from disk.** Never check the in-memory draft — the file as written is
-   what downstream stages read. (A skill that writes nothing — e.g. `interview`, `start` — checks
-   its emitted output against its DoD instead.)
+   what downstream stages read. (A skill that writes nothing on a given run — e.g.
+   `interview` outside a git repo — checks its emitted output against its DoD instead.)
 2. **Run the named checklist.** Each item is **structural and cheap to verify** — a grep, a count,
    a file-exists test, an enum membership — not a judgment call. The checklist lives in the skill's
    own SKILL.md (penultimate protocol step) and has a fixed item count, so the result is reportable
@@ -31,6 +31,10 @@
    move; a stated failure is acceptable, a hidden one is not.
 5. **Report in the handoff.** *What I did* carries one line: «self-check: 6/6 pass» (or
    «self-check: 5/6 — <failing item> unresolved, see above»).
+
+**Order: self-check → commit → handoff.** The self-check runs **before** any commit
+([`write-and-commit.md`](./write-and-commit.md)): a pass unlocks the step's per-document commits; an
+unresolved item means zero commits — the files stay on disk, uncommitted, and the handoff says why.
 
 ## Heavy verifiers count (no double work)
 
@@ -49,6 +53,8 @@ in one literal sentence («<verifier> = this skill's structural self-check»).
   appears in the coverage table» is. Judgment belongs to the heavy verifiers.
 - **Checking the draft, not the disk.** The bug this contract exists to catch is the write that
   didn't land the way the conversation assumed.
+- **Committing first, checking after.** A commit marks a checked document; a failing check after
+  the commit leaves broken history.
 - **Endless fix loops.** Two cycles, then surface. A checklist that can't converge in two fixes is
   flagging a real problem the user must see.
 - **A silent pass.** The handoff line is mandatory even when everything passes — «self-check: 6/6

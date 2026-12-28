@@ -2,14 +2,15 @@
 
 ## Hard gate
 
-`docs/features/<slug>/tasks.json` must exist and parse as JSON. Missing or malformed → refuse: «run `tasks <slug>` first (it emits tasks.json)». Do not try to reconstruct tasks from the markdown — `tasks.json` is the contract.
+`docs/features/<slug>/tasks.json` must exist and parse as JSON. Missing or malformed → refuse: «run `tasks <slug>` first (it emits tasks.json)». `tasks.json` is the **contract**: the task set, the ids and the `deps` DAG come from it and are never reconstructed by parsing the markdown. The markdown is the opposite thing — the **body** of each task, reached through the `file` pointer in that same JSON (see «The task file is the agent's brief»).
 
 ## Validate the contract
 
 The loaded `tasks.json` must satisfy the shape from the `tasks` skill:
 
 - top-level `{ slug, tasks: [...] }`.
-- each task: `id` (unique), `title`, `layer`, `deps` (array of existing ids), `acs` (array), `dod` (string), `files_hint` (array).
+- each task: `id` (unique), `title`, `layer`, `deps` (array of existing ids), `acs` (array), `dod` (string), `files_hint` (array), `file` (repo-relative path to the task's markdown, `docs/features/<slug>/tasks/<task-slug>.md`). Optional: `status` (`todo | in_progress | blocked | review | done`; absent = `todo`, so an older breakdown still loads) — read for resume per [`./tdd-loop.md`](./tdd-loop.md) §Status protocol.
+- `file` must resolve to a file on disk. Missing key, or a path that doesn't exist → the breakdown predates the self-contained task format (or was hand-edited): say so, fall back to the JSON fields + the upstream artifacts below for that task, and note in the run banner that the agents are working without an inlined brief. (The `_scaffold` set below is exempt — it has no task markdown, and it is redirected out of this engine anyway.)
 - `deps` forms a DAG (no cycles) — verified in step 4. A cycle is a hard error: report the cycle and stop (it is a `tasks` bug, not an `implement` one).
 
 ## Unhandled review findings (step 1a)
@@ -22,27 +23,35 @@ The loaded `tasks.json` must satisfy the shape from the `tasks` skill:
    - `Fix now → T<id>` and `T<id>` exists in `tasks.json` → **fine**, whatever its status — an unfinished task is queued for this run like any other task. Not a warning.
    - `Fix now → T<id>` and `T<id>` is **not** in `tasks.json` → **gap** (missing task).
    - Fix now with no parseable `T<id>` citation (free-text resolution, e.g. a pre-rule record) → **gap** (unverifiable).
-4. **Any gap → warn loudly and ask** via `AskUserQuestion`, listing each gap (finding #, its text, its `file:line`): **Create the missing task(s) now** (append them exactly as `review` step 4 does — next numeric id, `deps: []`, a `tracker.md` row — **and rewrite that finding's Resolution cell in the review record to `Fix now → T<new id>`**, so the next run finds the citation resolved instead of raising the same gap again; then continue) / **Proceed anyway** (the user says it was handled another way; record that in the summary). Never pick either answer on the user's behalf. Never report "nothing to do" while a gap is open.
+4. **Any gap → warn loudly and ask** via `AskUserQuestion`, listing each gap (finding #, its text, its `file:line`): **Create the missing task(s) now** (append them exactly as `review` step 4 does — next numeric id, `deps: []`, its own task file, a `tracker.md` row — **and rewrite that finding's Resolution cell in the review record to `Fix now → T<new id>`**, so the next run finds the citation resolved instead of raising the same gap again; then continue) / **Proceed anyway** (the user says it was handled another way; record that in the summary). Never pick either answer on the user's behalf. Never report "nothing to do" while a gap is open.
 5. **Unattended run** (no user available to answer) → **halt** before building the DAG and report every gap. Halting is the only safe default; proceeding would reproduce the silent false-"done".
 
-## Scaffold task sets (from `survey` greenfield)
+## Scaffold task sets (from `survey` greenfield) → run `scaffold`, not `implement`
 
-A `tasks.json` with `slug: "_scaffold"` and `layer: scaffold` tasks comes from `survey`'s greenfield foundation (not from `tasks`). These tasks have **no feature `acs`** — they create the project skeleton (structure, baseline module, test harness, migration tooling, CI, conventions doc). Handle them specially:
+A `tasks.json` with `slug: "_scaffold"` and `layer: scaffold` tasks is the scaffold plan from
+`survey`'s greenfield foundation — it is **not** an `implement` input. Redirect: «this is the
+scaffold set — run `/sdd:scaffold` (the materialization protocol + the skeleton smoke-test anchor
+are canonical there); `implement` is the feature engine.» After the skeleton is green, the normal
+per-feature flow (`specify → … → implement`) builds into it with real feature TDD.
 
-- **The skeleton smoke test is the red→green anchor**, not a feature AC: RED = «the project does not build / boot / the tooling doesn't run»; GREEN = «build + boot + the empty test suite + the migration tool all succeed». Write that smoke test as part of the scaffold (task S2 in the foundation contract) and drive the skeleton to make it pass — no per-folder TDD theatre.
-- Read `docs/architecture-map.md` (`mode: greenfield-bootstrap`) for the exact stack + conventions to scaffold to.
-- After the scaffold is green the repo is real, and the normal per-feature flow (`specify → … → implement`) builds into it with real feature TDD.
+## The task file is the agent's brief
+
+`tasks/<task-slug>.md` (the `file` field) is **the first thing every agent reads** and its primary brief. `tasks` writes it self-contained: the user story, the acceptance criteria verbatim, the data delta, the API slice, the edge cases — each chunk carrying a provenance signature naming the file, section and identifier it was cut from, and some marked `abridged`.
+
+**The order is fixed:** the task file is the brief, upstream is the **fallback**. An agent opens the named upstream file when a slice is insufficient, ambiguous, or contradicted by the code in front of it — the source always wins over a snapshot, and an `abridged` chunk is by construction a snapshot. It never invents the missing part, and it never skips the task file to «go read the real thing» when the slice is sufficient: that rediscovery is exactly the cost the inlining removes.
 
 ## Context the agents read directly
 
-The engine does **not** paste these into prompts — each agent (or the sequential runner) reads them itself, so there's no paraphrase drift:
+The engine does **not** paste these into prompts — each agent (or the sequential runner) reads the task file and then, when it needs more, these, so there's no paraphrase drift:
 
-- `docs/features/<slug>/spec.md` — §5 acceptance criteria (the source of truth for what each test asserts).
+- `docs/features/<slug>/tasks/<task-slug>.md` — **the brief** (the `file` field of the task). Read first, always.
+- `docs/features/<slug>/spec.md` — §5 acceptance criteria (the source of truth for what each test asserts; the task file quotes the ones it needs verbatim, so open the spec when the quoted slice looks wrong or incomplete).
 - `docs/features/<slug>/test-plan.md` — the AC→test map, if `plan-tests` ran. **For XS/S the plan is usually inline instead** — a `## Test plan` section in `spec.md` (per the size matrix); check both locations and read whichever exists.
 - `docs/features/<slug>/data-model.md` + the **staged** migration files under `docs/features/<slug>/migrations/` — the schema the code targets (a `layer: migration` task promotes them into the live `migrations/` tree; see «Staged migrations → promote» below).
 - `docs/features/<slug>/contracts/openapi.yaml` — the API contract handlers must match.
 - `docs/features/<slug>/sad.md` + Accepted `adr/` — the architecture and the locked decisions.
 - `docs/architecture-map.md` (from `survey`, if present) — the existing system's conventions the new code must match (module wiring, error handling, IDs, tests, migrations; **for a `ui` surface, §Frontend / UI foundation — the design system / components / tokens / styling to reuse**) + the closest precedent to copy (including the **closest UI precedent** for a new screen). Saves the agents re-discovering the patterns.
+- `docs/design-system.md` + `docs/features/<slug>/ux-flows.md` + `docs/features/<slug>/screens.md` (when they exist) — the **`ui`-task reading list**: the design canon (tool, posture, tokens, component inventory), the user flows, and the per-state screen manifest the task builds to (see «`ui`-layer tasks» below).
 
 ## Staged migrations → promote before running
 
@@ -58,7 +67,7 @@ A `layer: migration` task with **no** staged file under the feature's `migration
 
 A `layer: ui` task (present only when `sad.md` frontmatter `target_surfaces` declares a UI surface — `web-frontend` / `mobile-app` / `desktop-app`) runs through the **same TDD cycle** as any other task; it just follows the **repo's frontend test convention** — component / e2e-through-UI runners detected from `package.json` scripts (Playwright / Storybook / a visual-diff tool / etc.) — **not** a backend assumption. No engine change: command-detection already picks up frontend scripts in its cascade.
 
-**Reuse the UI foundation (don't reinvent).** A `ui` task **composes the existing design system** from `architecture-map.md` §Frontend — reuse the existing components / shared primitives, pull design tokens (colors / spacing / typography) from the repo's token source, and build in the repo's **one** styling approach. Find the **closest existing screen/component** (the §Frontend UI precedent) and extend/compose it; write a **new** component only when no existing primitive fits, in the repo's styling approach — never a second one. This is the frontend echo of "match the repo + copy the closest precedent" → [`../../_shared/surfaces.md`](../../_shared/surfaces.md).
+**Reuse the UI foundation (don't reinvent).** A `ui` task **composes the existing design system** from `architecture-map.md` §Frontend and the `docs/design-system.md` inventory — reuse the existing components / shared primitives, pull design tokens (colors / spacing / typography) from the repo's token source, and build in the repo's **one** styling approach. When `docs/features/<slug>/screens.md` exists, **build the screen to the states it declares** (default / loading / empty / error / … — the manifest is the contract) and **reuse the components the manifest names**; a **NEW** component only when no existing primitive fits — built in the repo's styling approach and **registered back into the `docs/design-system.md` §Component inventory** (flip its «Registered» row). Libraries: always the repo's existing ones — a **new dependency only as a last resort, confirmed with the user**, never silently added. Find the **closest existing screen/component** (the §Frontend UI precedent) and extend/compose it. This is the frontend echo of "match the repo + copy the closest precedent" → [`../../_shared/surfaces.md`](../../_shared/surfaces.md).
 
 ## Repo state
 
