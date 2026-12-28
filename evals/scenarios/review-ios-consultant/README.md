@@ -1,5 +1,10 @@
 # review-ios-consultant — manual fixture verification (T15)
 
+> Recorded before the consultants were renamed and paired with Apple's: `swiftui-consultant`,
+> `concurrency-consultant` and `swift-testing-consultant` are now `avdlee-swiftui-consultant`,
+> `avdlee-concurrency-consultant` and `avdlee-testing-consultant`. The Apple consultants are not
+> covered by these results.
+
 Manual fixture verification, following the precedent set by
 [`../design-ios-consultant/README.md`](../design-ios-consultant/README.md) — not a `run.sh`-style
 automated scenario (no `prompt.txt` / `rubric.md` / `fixture/` tree, no judge). Each fixture was

@@ -1,6 +1,6 @@
 # Consultant trigger — signal set, mapping, cap
 
-> **TL;DR.** Three curated signal classes (UI, async, test-strategy) detected by keyword match **plus** model inference, over whatever text each calling stage runs detection against (see the per-stage table below). UI ⇒ SwiftUI consultant, async ⇒ Swift-concurrency consultant, test-strategy ⇒ swift-testing-consultant, any combination ⇒ that combination. Exactly three consultant classes exist, so the ≤3-per-run cap holds by construction. No signal ⇒ no spawn, no consultant/bundle token cost.
+> **TL;DR.** Three curated signal classes (UI, async, test-strategy) detected by keyword match **plus** model inference, over whatever text each calling stage runs detection against (see the per-stage table below). Each consultant reads exactly one source, AvdLee or Apple. Every class has an AvdLee consultant; on `implement` and `review`, UI also gets an Apple one, and so does test-strategy when existing tests are migrated or changed. No signal ⇒ no spawn, no consultant/bundle token cost.
 
 This is the detection *rule* every calling stage's own spawn step reads (`design` step 3.5, and the analogous steps in `implement` / `plan-tests` / `review` / `sequences`). Spawn mechanics (how the consultant is actually invoked) live in each stage's own `SKILL.md`, not here.
 
@@ -8,9 +8,9 @@ This is the detection *rule* every calling stage's own spawn step reads (`design
 
 | Class | Keywords (case-insensitive, whole-word match over the detection text) | Consultant |
 |---|---|---|
-| UI-class | `views`, `navigation`, `screens`, `SwiftUI`, `UI` | SwiftUI consultant |
-| async-class | `async`, `await`, `background`, `concurrency`, `actors`, `tasks` | Swift-concurrency consultant |
-| test-strategy-class | `test strategy`, `test design`, `coverage approach`, `Swift Testing`, `XCTest` | swift-testing-consultant |
+| UI-class | `views`, `navigation`, `screens`, `SwiftUI`, `UI` | avdlee-swiftui-consultant |
+| async-class | `async`, `await`, `background`, `concurrency`, `actors`, `tasks` | avdlee-concurrency-consultant |
+| test-strategy-class | `test strategy`, `test design`, `coverage approach`, `Swift Testing`, `XCTest` | avdlee-testing-consultant |
 
 Keyword match is the first detection layer — cheap and deterministic. Two refinements keep it from
 over-firing: **(1) whole-word, not substring** — `UI` must appear as its own token, never matched
@@ -24,17 +24,45 @@ It is deliberately **not the only** layer: keyword match alone false-negatives o
 
 ## Signal → consultant mapping
 
-| Signal detected | Consultant(s) spawned |
-|---|---|
-| UI-class only | SwiftUI consultant |
-| async-class only | Swift-concurrency consultant |
-| test-strategy-class only | swift-testing-consultant |
-| Any combination of the above | Every affirmed class's consultant, one instance each |
-| None | None — no-op |
+| Signal detected | AvdLee consultant — every stage that handles the class | Apple consultant — `implement` and `review` only |
+|---|---|---|
+| UI-class | `avdlee-swiftui-consultant` | `apple-swiftui-consultant` |
+| async-class | `avdlee-concurrency-consultant` | none — Apple ships no concurrency skill |
+| test-strategy-class | `avdlee-testing-consultant` | `apple-testing-consultant`, only under the condition below |
+| Any combination of the above | Every affirmed class's consultant, one instance each | Same |
+| None | None — no-op | None — no-op |
 
-## The ≤3-per-run cap
+Dispatch each as `subagent_type: "sdd:<name>"`. When a class has two consultants, spawn both **in
+parallel with the same scope and project rules, and never show one the other's brief** — two
+independent opinions are the point. Their briefs are merged at fold time
+([`./consultant-fold.md`](./consultant-fold.md) §Paired briefs).
 
-There are exactly three consultant classes (SwiftUI, Swift-concurrency, swift-testing-consultant), and each class maps to at most one consultant instance. The cap therefore holds **structurally** — no counter, no configuration, nothing to enforce at runtime. A future consultant class would need its own mapping row here before it could push the count past 3.
+**`apple-testing-consultant` condition.** Beyond the test-strategy signal, the work must touch
+existing test code — its skill covers migrating and modernizing tests, not planning new ones:
+
+- `implement` — the task migrates XCTest/XCUIAutomation tests to Swift Testing, or its `files_hint`
+  names an existing test file that imports `Testing`.
+- `review` — the diff replaces `import XCTest` with `import Testing`, or changes a test file that
+  already imported `Testing`. Read removed lines too for this check.
+
+**`apple-swiftui-consultant` inputs.** Also pass the deployment target, read from the Xcode project
+or `Package.swift` (`unknown` if not found). It loads Apple's `swiftui-whats-new-27` skill only for a
+target of 27 or later, or when the dispatch carries a compiler error.
+
+**Apple skills are optional.** They ship with Xcode, not with this plugin, and are never copied into
+it. If the needed skill is missing from the session's available skills, don't spawn that Apple
+consultant: write the fallback marker once per run, not once per task, and continue with AvdLee
+alone. To install: `xcrun agent skills export --output-dir <absolute path>`, copy
+`swiftui-specialist`, `swiftui-whats-new-27` and `modernize-tests` into `~/.claude/skills/`, restart
+Claude Code. Repeat after an Xcode update.
+
+## The per-dispatch cap
+
+At most one instance of each consultant per unit of work (one feature, task, AC, diff or flow). The
+mapping above therefore bounds it structurally, with nothing to count at runtime: `design` ≤ 2,
+`plan-tests` ≤ 1, `sequences` ≤ 1, `implement` ≤ 5 per task, `review` ≤ 5. A new consultant needs its
+own mapping row here first. The one extra call allowed is `implement`'s compiler-error consult
+([`../implement/references/tdd-loop.md`](../implement/references/tdd-loop.md) §GREEN).
 
 ## Per-stage detection text — what each stage runs this rule against
 

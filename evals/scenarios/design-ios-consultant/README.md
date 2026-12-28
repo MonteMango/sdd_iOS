@@ -1,5 +1,10 @@
 # design-ios-consultant — manual fixture verification (T8)
 
+> Recorded before the consultants were renamed and paired with Apple's: `swiftui-consultant`,
+> `concurrency-consultant` and `swift-testing-consultant` are now `avdlee-swiftui-consultant`,
+> `avdlee-concurrency-consultant` and `avdlee-testing-consultant`. The Apple consultants are not
+> covered by these results.
+
 Manual precursor to a regression-anchor eval, per [spec §8 OQ](../../../docs/features/design-swift-consultants/spec.md). This is **not** a `run.sh`-style automated scenario (no `prompt.txt` / `rubric.md` / `fixture/` tree, no judge) — wiring that into the automated CI eval harness stays the deferred `design-ios-consultant` open question. This README records one manual pass: each fixture spec was run once, for real, against the finished consultant wiring (T1–T5), in an isolated throwaway workdir loading this repo's plugin via `claude -p --plugin-dir`.
 
 ## Method

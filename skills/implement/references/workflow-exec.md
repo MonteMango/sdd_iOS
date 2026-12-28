@@ -15,10 +15,14 @@ in the main session, before the script is built**:
 1. For **each task**, run [`../../_shared/consultant-trigger.md`](../../_shared/consultant-trigger.md)'s
    detection against that task's own title + `acs` + `dod` (the `implement` row of its per-stage
    table) — never the whole `tasks.json`.
-2. On a detected signal, spawn the matching consultant(s) scoped to that one task, fold at
+2. On a detected signal, spawn the matching consultant(s) — AvdLee and, where the mapping has one,
+   Apple, in parallel — scoped to that one task, fold at
    `implement`'s full-code altitude ([`../../_shared/consultant-fold.md`](../../_shared/consultant-fold.md)),
    and embed the result as that task's own `consultant_brief` field on the inlined `TASKS` entry —
    never a value shared across tasks (AC-02). A task with no signal gets `consultant_brief: null`.
+   Two briefs on one class are merged per `consultant-fold.md` §Paired briefs; **collect the
+   conflicts of all tasks and ask the user before generating the script** — a running workflow
+   cannot ask.
 3. **Fallback marker.** If an expected consultant doesn't fire, or fires but no item survives the
    full-code altitude filter, `consultant_brief` carries the marker text (the wording template in
    `consultant-fold.md`) instead of a brief, so it still surfaces inside the generated prompt and

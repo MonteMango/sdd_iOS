@@ -211,7 +211,10 @@ def main() -> int:
     # files are dispatched by prose subagent_type only -- they must NEVER enter any stage's
     # validated `agents:` roster (ADR-0003). agent_names' existence check alone can't catch
     # this (the files legitimately exist under agents/); this denylist is the actual gate.
-    CONSULTANT_NAMES = {"swiftui-consultant", "concurrency-consultant", "swift-testing-consultant"}
+    CONSULTANT_NAMES = {
+        "avdlee-swiftui-consultant", "avdlee-concurrency-consultant", "avdlee-testing-consultant",
+        "apple-swiftui-consultant", "apple-testing-consultant",
+    }
 
     def parse_list(v: str) -> list[str]:
         v = v.strip()

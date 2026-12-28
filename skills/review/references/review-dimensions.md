@@ -30,13 +30,15 @@ below (ADR-0002). A class fires only when **both** signals affirm it (ADR-0005):
    applied to `spec.md` prose); diff-visible is [`../SKILL.md`](../SKILL.md) step 1.5's result. A
    class where either signal alone affirms but the other doesn't is a **structural no-op** — no
    consultant, no cost (AC-09; this is ADR-0005's accepted false-negative, not a bug).
-2. **Pre-consult.** On a class where both affirm, consult that class's consultant
-   (`agents/swiftui-consultant.md` / `concurrency-consultant.md` / `swift-testing-consultant.md`)
+2. **Pre-consult.** On a class where both affirm, consult that class's consultant(s) — AvdLee and,
+   where the mapping has one, Apple, in parallel —
    scoped to the diff-visible signal, and fold the returned brief at `review`'s own **quality-bar**
    altitude via [`../../_shared/consultant-fold.md`](../../_shared/consultant-fold.md). A
    structural/architectural item (e.g. "replace UIKit navigation with SwiftUI's
    `NavigationStack`") is **denied entry as a finding** — not cited to a file+line — and is left
-   for `design` to carry instead (AC-10b).
+   for `design` to carry instead (AC-10b). Two briefs on one class are merged per that file's §Paired
+   briefs: an already-decided conflict follows its decision; an open one stays **out** of the
+   dispatch and goes to the user in step 4.
 3. **Dispatch injection.** Paste each landed class's folded brief into the `reviewer` dispatch
    prompt below — [`../../../agents/reviewer.md`](../../../agents/reviewer.md) itself stays
    **unedited** (spec §3 non-goal 7). The dispatched `reviewer`'s resulting findings for that class
