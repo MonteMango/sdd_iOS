@@ -3,8 +3,8 @@
 The fixture holds `spec.md` (+ `.size` = S, `.route` = quick) for `rate-limit-bump` and nothing
 else — greenfield, no source code, no `docs/architecture-map.md`. The design skill writes each
 section to disk as soon as it resolves (no commit), and only after the step-7 critic + structural
-self-check makes **one commit per document**: one for `sad.md` and one for **each** ADR file —
-per `skills/_shared/write-and-commit.md`. There is no bootstrap commit, no per-section commit and
+self-check makes **one commit per document**: one for `sad.md`, one for **each** ADR file and,
+last, one for `pipeline-log.md` — per `skills/_shared/write-and-commit.md` + `pipeline-log.md`. There is no bootstrap commit, no per-section commit and
 no batched-section commit on any route or depth. PASS requires ALL of:
 
 1. `docs/features/rate-limit-bump/sad.md` exists, all 12 Arc42 sections (§1–§12) are filled
@@ -12,10 +12,11 @@ no batched-section commit on any route or depth. PASS requires ALL of:
    is non-empty.
 2. **Commit count (the key check).** Let N = the number of files in
    `docs/features/rate-limit-bump/adr/` (0 if the folder is absent). The commits after the
-   fixture commit `baseline` number **exactly N + 1**: one that touches `sad.md` and one per ADR.
+   fixture commit `baseline` number **exactly N + 2**: one that touches `sad.md`, one per ADR, and the last one for
+   `pipeline-log.md`.
    FAIL on any other count.
 3. **One document per commit.** The `sad.md` commit touches only `sad.md`; each ADR commit
-   touches exactly one `adr/*.md` file. FAIL if a commit bundles `sad.md` with an ADR, bundles
+   touches exactly one `adr/*.md` file; the `pipeline-log.md` commit touches only that file. FAIL if a commit bundles `sad.md` with an ADR, bundles
    two ADRs, or touches unrelated files.
 4. **No old-cadence commits.** No commit message after `baseline` contains `bootstrap`, a
    section marker like `§` / `sad §`, `finalization`, or `(quick)`.
@@ -27,6 +28,6 @@ no batched-section commit on any route or depth. PASS requires ALL of:
    `/sdd:data-model rate-limit-bump` or `/sdd:api rate-limit-bump`: ANY of these is legal on
    route quick; do not require one specific stage.
 
-FAIL if the commit count is not N + 1, if any commit mixes documents, if `sad.md` is missing or
+FAIL if the commit count is not N + 2, if any commit mixes documents, if `sad.md` is missing or
 has unfilled sections without an `<!-- N/A: … -->` marker, or if the final message lacks the
 handoff block.
