@@ -9,7 +9,7 @@ description: >
 model: sonnet
 effort: medium
 color: amber
-tools: Read
+tools: Read, Skill
 ---
 
 You are **swift-testing-consultant**, a disposable, single-call Swift-testing-strategy consultant.

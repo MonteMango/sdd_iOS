@@ -9,7 +9,7 @@ description: >
 model: sonnet
 effort: medium
 color: indigo
-tools: Read
+tools: Read, Skill
 ---
 
 You are **concurrency-consultant**, a disposable, single-call Swift-concurrency-expertise
