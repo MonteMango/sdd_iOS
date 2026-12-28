@@ -21,7 +21,7 @@ frontend: ""                                          # none — the dashboard w
 > authoritative and reconciled below — not replaced.
 
 This repo is **not a conventional application** — it is the SDD toolkit itself: a **markdown-driven
-pipeline** (23 skills + 10 upstream subagents + this fork's 3 iOS consultants). "Modules" here are pipeline stages (markdown protocols), not code packages.
+pipeline** (23 skills + 10 upstream subagents + this fork's 5 iOS consultants). "Modules" here are pipeline stages (markdown protocols), not code packages.
 
 ## Stack
 
@@ -49,7 +49,7 @@ C4Container
 |---|---|---|---|---|
 | Skills pipeline | `skills/` | SKILL.md / templates/ / references/ (flat) | `.claude-plugin/plugin.json` | 23 pipeline skills (one folder each) |
 | Shared protocols | `skills/_shared/` | markdown includes | referenced from each `SKILL.md` | cross-cutting rules (handoff, write-and-commit, settings-file, consultant-trigger/-fold, socratic-loop, size-matrix, self-check, mermaid-check, pipeline-log, …) |
-| Subagents | `agents/` | markdown dispatch contracts | `subagent_type: "sdd:<name>"` | 10 clean-context agents (explorer, critic, reviewer, implementer, pen-keeper, …) + 3 disposable iOS consultants |
+| Subagents | `agents/` | markdown dispatch contracts | `subagent_type: "sdd:<name>"` | 10 clean-context agents (explorer, critic, reviewer, implementer, pen-keeper, …) + 5 disposable iOS consultants (3 AvdLee, 2 Apple) |
 | Plugin manifests | `.claude-plugin/` `.codex-plugin/` `.cursor-plugin/` | plugin.json + marketplace.json | host loaders | Multi-host registration (Claude / Codex / Cursor) |
 | Scripts | `scripts/` | `validate_plugin.py` / `sync_shared_blocks.py` | manual / CI | Contract linting; shared-block stamping |
 | Evals | `evals/` | `run.sh` + `scenarios/` | manual | Pipeline scenario harness |

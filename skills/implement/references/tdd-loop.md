@@ -15,7 +15,8 @@ Team/workflow mode already precomputed this task's brief at step 6 ([`./team-exe
 1. Run [`../../_shared/consultant-trigger.md`](../../_shared/consultant-trigger.md)'s detection
    against this task's own title + `acs` + `dod` (the `implement` row). No signal → skip this
    whole subsection, no consultant call, no bundle load (AC-09).
-2. On a detected signal, consult the matching consultant(s) scoped to this one task, passing in
+2. On a detected signal, consult the matching consultant(s) — AvdLee and, where the mapping has one,
+   Apple, in parallel — scoped to this one task, passing in
    the project's already-read settings — `.claude/sdd.local.md`'s `tdd` / `gate_lint` /
    `cmd_test_unit` — alongside any `CLAUDE.md` project rules, same channel as every other
    consultant dispatch.
@@ -23,7 +24,8 @@ Team/workflow mode already precomputed this task's brief at step 6 ([`./team-exe
    ([`../../_shared/consultant-fold.md`](../../_shared/consultant-fold.md)). **For the testing
    consultant specifically**, on a conflict between its brief and the project's own `tdd` /
    `gate_lint` / `cmd_test_unit` settings, the **settings win** — the folded guidance never
-   recommends a test shape those settings would reject (AC-06).
+   recommends a test shape those settings would reject (AC-06). **Two briefs on one class** → merge
+   them per that file's §Paired briefs; a conflict is asked and answered **before RED**.
 4. Fold the admitted result into this task's own inline working context, then proceed to RED
    below. **Fallback marker.** If the expected consultant doesn't fire, or returns nothing that
    survives the altitude filter, note a per-task line at this point (this task's own commit/handoff
@@ -49,6 +51,8 @@ A task with only a NON-red integration test and no unit coverage cannot be drive
 ## GREEN — minimal code to pass
 
 Write the **least** code that turns the quoted failing assertion green. No speculative generality, no unrelated edits, nothing outside the task's `files_hint`. Re-run the unit command; confirm the previously-quoted failure is now green and nothing else broke.
+
+**SwiftUI code that stops compiling because of the SDK** (typically `@State` initialization or an ambiguous result builder after an Xcode update) → before guessing at a fix, consult `apple-swiftui-consultant` once with the error text and the code around it; it then loads Apple's SDK 27 notes. The main session does this: directly in single-agent mode, as the lead when a teammate reports the error in team mode, and on the blocked task's retry after a workflow run. Skill not installed → fallback marker, carry on.
 
 ## REFACTOR — clean while staying green
 

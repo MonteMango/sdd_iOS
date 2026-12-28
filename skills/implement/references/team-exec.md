@@ -25,13 +25,15 @@ any teammate is dispatched:
 1. For **each task**, run [`../../_shared/consultant-trigger.md`](../../_shared/consultant-trigger.md)'s
    detection against that task's own title + `acs` + `dod` (the `implement` row of its per-stage
    table) — never the whole `tasks.json`, never another task's text.
-2. On a detected signal, spawn the matching consultant(s) (`agents/swiftui-consultant.md` /
-   `concurrency-consultant.md` / `swift-testing-consultant.md`) scoped to that one task's own
+2. On a detected signal, spawn the matching consultant(s) (AvdLee and, where
+   the mapping has one, Apple, in parallel) scoped to that one task's own
    text, fold the returned brief at `implement`'s own altitude — full-code, per
    [`../../_shared/consultant-fold.md`](../../_shared/consultant-fold.md) — and **bake the folded
    brief into that task's own TaskList body**. A brief is never shared across tasks: two
    differently-signalled tasks (or a signalled + an unsignalled task) in the same run get
-   different (or absent) bodies (AC-02).
+   different (or absent) bodies (AC-02). Two briefs on one class are merged per `consultant-fold.md`
+   §Paired briefs; **collect the conflicts of all tasks and ask the user before dispatching any
+   teammate**.
 3. A task with no detected signal gets no brief — this needs no extra code, since step 1's
    detection gate is already the structural no-op (AC-09).
 4. **Fallback marker.** If an expected consultant doesn't fire, or fires but no item survives the
