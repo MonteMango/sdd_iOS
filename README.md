@@ -95,8 +95,9 @@ refuses if it's missing, so you can't skip ahead by accident.
 gate) + *Run next* — **`/clear`**, then the next `/sdd:…` command in a fenced block you copy in one
 click. The `/clear` matters because each stage is gated and **re-reads its inputs from disk**, so it
 needs no carryover — clearing keeps the context small and stops one stage's chatter from drifting into
-the next. (Loop-backs are the exception — when `review` bounces back to `implement`, you stay in
-context to iterate; utilities make `/clear` optional.) It looks like this:
+the next. (Loop-backs work the same way — when `review` bounces back to `implement`, every Fix now
+finding is already a task in `tasks.json`, so `/clear` or a new session is safe; utilities make
+`/clear` optional.) It looks like this:
 
 ```md
 ## ✅ specify — checkout-discounts
@@ -418,7 +419,7 @@ so use the **same slug at every stage**.
 
 > **`/clear` between stages** — each stage is gated, re-reads its inputs from disk, and ends by
 > printing the next `/sdd:…` command to copy (the handoff block). Loop-backs (`review` → `implement`)
-> stay in context; utilities make `/clear` optional.
+> carry their findings as tasks on disk, so they survive `/clear` too; utilities make `/clear` optional.
 
 Three notes on the first run:
 

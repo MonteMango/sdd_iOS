@@ -35,6 +35,8 @@ translating one silently breaks the pipeline:
 - Headings the state derivation reads: `## Shipped` (roadmap), `## Test plan` (spec), `## Glossary`
   (CONTEXT.md) — and every other template heading, as a class.
 - Review verdict literals: `PASS`, `CHANGES REQUESTED`, `REVIEW_CLEAN`.
+- The review record's finding-to-task citation `Fix now → T<id>` (`implement` step 1a matches it
+  literally — a localized label would make that check silently find nothing).
 - Tracker states `todo / in_progress / review / done` and task ids `T<n>`.
 - Frontmatter keys + values (`status: approved`, `test_cmd`, `reflects_commit`, `target_surfaces`, …)
   and the `.size` / `.route` token files.
