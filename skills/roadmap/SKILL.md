@@ -4,73 +4,256 @@ model: inherit
 effort: medium
 agents: []
 description: >
-  Use to keep the portfolio layer above individual features — one living docs/roadmap.md of
-  outcomes, structured Now / Next / Later, that links to per-feature specs without duplicating
-  them. Triggers on "roadmap", "what's next", "prioritize the roadmap", "add to the roadmap",
-  "show the roadmap", "/sdd:roadmap", "роадмеп", "що далі", "пріоритети", "додай у roadmap".
-  Captures a candidate as an outcome/problem (lands in Next/Later, RICE-scored), promotes/demotes
-  between horizons, and renders the board. It is outcome-altitude — NOT a feature list or a
-  dated Gantt; the solution lives in the feature's spec, not here. specify promotes an item to
-  Now; ship moves it to Shipped — so delivery keeps the roadmap in sync.
+  Use to break a product idea into incremental steps and keep that decomposition living in one
+  docs/roadmap.md: a destination sentence, a steps table (source-anchored, sized XS–XL or marked
+  fog), the fog vocabulary (in scope but not yet formulated, never graduates, open decisions with
+  owners), the dependency graph, and execution waves showing what can run in parallel (e.g. in
+  worktrees) and what must wait. Triggers on "roadmap", "break this down", "decompose the idea",
+  "what depends on what", "execution plan", "/sdd:roadmap", "роадмап", "розбий ідею на кроки", "що
+  від чого залежить", "що можна паралельно". Any scope — a product, an epic or one feature. Reads
+  docs/idea-brief.md or a PRD (+ the design canon and architecture map when they exist). Decomposes
+  and orders — NOT a prioritization scorecard, NOT a dated Gantt; specify/ship keep step statuses in
+  sync.
 ---
 
 # Skill: roadmap
 
-The **portfolio layer** above the per-feature pipeline. SDD builds one feature at a time under `docs/features/<slug>/`; `roadmap` is the single living view *across* features — what we're doing now, what's next, what's directional later — kept at **outcome altitude** (the "why"/problem), with each item linking to its feature folder rather than restating the spec.
+<!-- sdd:language-preamble:start — generated from _shared/language-preamble.md; edit it there, then run scripts/sync_shared_blocks.py -->
+> **Language — settle it before your first word.** Read `conversation_language` in
+> `.claude/sdd.local.md` before you say anything, the first status line included. A language tag
+> (`en`, `uk`, …) is the language of everything you say in this run and overrides the host's
+> «Always respond in …» instruction. `auto`, absent or unreadable → the host's language setting,
+> else English. Never the language the person typed in →
+> [`../_shared/ask-style.md`](../_shared/ask-style.md) §Language.
+<!-- sdd:language-preamble:end -->
 
-A roadmap is **direction, not a promise**, and **not a release plan**: feature-and-date roadmaps are the biggest source of waste — they project false certainty, go stale fastest the further out they reach, and commit to solutions before discovery. So this roadmap encodes *decreasing certainty over time* and never carries dates. Repo-level utility (like `survey`) — one file serves the whole repo. Question phrasing → [`../_shared/ask-style.md`](../_shared/ask-style.md).
+The **decomposition layer** between the idea and the per-feature pipeline. SDD builds one feature
+at a time under `docs/features/<slug>/`; `roadmap` answers the question that comes *before* any
+feature: **where are we going, how does the idea break into steps, what depends on what, and in
+which order — and in what parallel lanes — do we walk them.** One living `docs/roadmap.md`,
+repo-level utility (like `survey`).
 
-Item prose follows `artifact_language` — the `## Shipped` heading and the table structure stay English (the dashboard parses them) → [`../_shared/artifact-language.md`](../_shared/artifact-language.md).
+**Scope is whatever you bring.** A whole product, one epic, or a single feature — the unit of the
+input does not change the unit of the output. A one-feature request gets decomposed the same way;
+there are simply fewer steps, and «fewer» is a legitimate answer. The skill never refuses a request
+for being too small, and never inflates one to look like a product plan.
+
+Five load-bearing properties, in priority order:
+
+1. **A destination** — one sentence for what is true once the last step ships. Without it the
+   steps are a list of work with nothing to be a decomposition *of*.
+2. **Steps** — the idea decomposed into incremental, source-anchored slices (each row cites the
+   brief/PRD section it comes from; size XS–XL per [`../_shared/size-matrix.md`](../_shared/size-matrix.md)).
+3. **A word for what you don't know yet.** `Size` is `XS…XL` **or** `fog`, in the same cell,
+   because they answer the same question and only one of them can be true: sizing something nobody
+   has formulated yet is how an estimate becomes a lie. Fog lives in `## Not yet specified` until a
+   recon pass sharpens it, and then the row trades `fog` for a real size.
+4. **Dependencies** — an explicit graph, and the graph is where edges live. Every edge has a
+   one-line reason (data model, UI zone, auth precondition). No edge without a real blocker, and no
+   second copy of the edges in a column that could disagree with it.
+5. **Execution path** — waves that respect the graph: wave N only contains steps whose deps are
+   in earlier waves, and steps inside one wave are **conflict-safe in the codebase** (different
+   modules / UI zones — so they can run as parallel worktree lanes). Each wave row names the zone.
+
+**Not here:** RICE or any scoring (order IS the prioritization), dates (a decomposition, not a
+promise), solution detail (lives in the feature's spec). Question phrasing →
+[`../_shared/ask-style.md`](../_shared/ask-style.md); prose follows `artifact_language`, table
+structure and the `Status` / `Size` values stay English → [`../_shared/artifact-language.md`](../_shared/artifact-language.md).
 
 ## Owner
 
-Whoever owns product direction (PM / lead / the solo maintainer). They decide what's Now/Next/Later; the pipeline keeps statuses in sync.
+Whoever owns product direction (PM / lead / the solo maintainer).
 
 ## Inputs
 
-- (Optional) a candidate to capture (an outcome/problem in one line), or an action: prioritize / promote / demote / render.
-- `docs/features/*/` — to link items to existing feature folders and read their status.
+- **Required** — the idea source: `docs/idea-brief.md` (written by [`interview`](../interview/SKILL.md)) /
+  a PRD / a vision note (ask which, if several). This is the only hard input.
+- **Optional** — `docs/architecture-map.md` (written by [`survey`](../survey/SKILL.md)): zones for
+  conflict-safety. Its absence costs precision in one column, not the roadmap.
+- **Optional** — `docs/design-system.md`.
+- **Optional** — existing `docs/features/*/` + existing `docs/roadmap.md` — current statuses.
 
 ## Protocol
 
-1. **Lazy-create.** If `docs/roadmap.md` is absent, copy [`./templates/roadmap.md`](./templates/roadmap.md) there (the non-commitment disclaimer + the Now / Next / Later / Shipped sections, **each rendered as a table** — one row per item). One file, repo root `docs/`.
-2. **The three horizons — content type changes per horizon** (this is the load-bearing rule, not feature-everywhere):
-   - **Now** — committed work whose `docs/features/<slug>/` spec exists and is being built. Item = outcome one-liner + link to the feature folder + a status (designing / implementing / review). Promoted here only after `specify` (it's spec'd + committed).
-   - **Next** — problems/opportunities deliberately **NOT yet spec'd** — an outcome/problem one-liner + a RICE score, no feature folder yet. This is the prioritized candidate pool.
-   - **Later** — outcomes/themes, directional only. No features, no scores.
-3. **Capture a candidate** → add to **Next** (or Later) as an outcome/problem, RICE-scored. **Never** write a solution/feature spec here — that's `specify`'s job when the item is pulled into Now.
-4. **Prioritize (RICE).** For Next candidates, score `RICE = (Reach × Impact × Confidence) ÷ Effort` (Impact 3/2/1/0.5/0.25; Confidence 100/80/50%; Effort in person-weeks) → one sortable number; order Next by it descending. RICE is a guide, not a gate — the owner can override. → [`./templates/roadmap.md`](./templates/roadmap.md) shows the columns.
-5. **Promote / demote.** Move items between horizons as certainty changes. Promote Next→Now only when the item is about to be `specify`'d (committed). Demote freely; far-out items stay coarse.
-6. **Render / write.** Update `docs/roadmap.md`, set `updated_at`.
-7. **Structural self-check** — per [`../_shared/self-check.md`](../_shared/self-check.md): re-read `docs/roadmap.md` from disk and verify **4 items**: (1) every Now/Shipped row links to an **existing** `docs/features/<slug>/` folder (`test -d` each); (2) every Next row carries a RICE score and Next is sorted by it descending; (3) **zero dates** anywhere outside Shipped's shipped-date column (regex-scan for `\b20\d\d-` style dates — the no-dates rule is the genre); (4) `updated_at` = today. Fix + re-check ≤2 cycles; surface anything unresolved.
-8. **Commit + handoff.** Propose commit `roadmap: <what changed>`. Then **emit the stage-handoff block** per [`../_shared/handoff.md`](../_shared/handoff.md) (utility variant) — *What I did* (incl. «self-check: 4/4 pass») + *Review* (`docs/roadmap.md`) + *Run next*: resume your backbone stage; `/clear` optional.
+1. **Ensure the settings file (first thing, after this skill's own gate).** If `.claude/sdd.local.md` is
+   absent, create it now from the canonical template — documented defaults + the self-documenting
+   body — and patch `.gitignore`; if it exists, read it and never overwrite. The one procedure
+   lives in [`../_shared/settings-file.md`](../_shared/settings-file.md). Creating is
+   unconditional; **changing values is only ever offered by [`config`](../config/SKILL.md)**. Say
+   one line: «`.claude/sdd.local.md` created with documented defaults — `/sdd:config` to tune it».
+   **Then locate sources.** Find the idea source (`docs/idea-brief.md` first, then PRD candidates).
+   None found → say so and STOP: a roadmap without a source is fiction, and the fix is one
+   command — `/sdd:interview` writes that brief. **That is the only hard stop.**
+
+   `docs/architecture-map.md` is **optional and never a gate**. Present → its module inventory
+   supplies the zones in `## Execution path`. Absent → the roadmap is written anyway, every zone
+   that is not an existing path is marked `(new)`, and the handoff says plainly that the waves are
+   a first cut worth re-cutting after `/sdd:survey` fills the map. A missing map degrades one
+   column; it does not block the decomposition.
+
+   **Greenfield (`docs/architecture-map.md` says `mode: greenfield-bootstrap`, or an empty repo with no `docs/features/*` besides `_scaffold/`): the first step is `scaffold`** — unless its `scaffold: materialize skeleton` commit already exists, then it is marked done. Every
+   other step assumes a skeleton to build into — a repo with no module layout, no test harness and
+   no migration tooling cannot receive step 1 as written. Its source anchor is the foundation
+   section of `docs/architecture-map.md` when the map exists, otherwise the brief itself (the
+   project has to exist before anything in the brief can be built).
+
+   If `docs/roadmap.md` exists, this run **updates** it (statuses, new steps, re-waving) — never
+   silently rebuilds. A file written before 2.2 carries a `Depends on` column the template no
+   longer has; this run folds it away — the edges it held move into the dependency graph, which
+   is now the one place edges live. Say so in the handoff, so the dropped column reads as a
+   migration rather than lost data.
+
+2. **Decompose — yourself, with the owner.** Cutting an idea into steps is a live exchange with
+   the person who holds the intent; it is not delegable, and a subagent standing in for the
+   owner's half of it produces a plausible decomposition of a misunderstood idea. Read the sources
+   and draft the steps under these rules:
+
+   1. **Every step traces to a source.** Each row cites the section that justifies it
+      (`idea-brief.md §2 Problem`, `prd.md §5`). No anchor → the step does not exist. Never invent
+      scope the sources don't support.
+   2. **Steps are increments, not layers.** A step is a walkable slice that leaves the product
+      demonstrably better (UI + API + data as needed) — never «backend», «frontend», «tests».
+   3. **Dependencies are edges, not vibes.** An edge names two step ids and has a reason you could
+      defend in one line. Edges live in `## Dependency graph` and nowhere else — a step with no
+      real blocker has no edge, and inflated dependencies serialize work that could run in parallel.
+   4. **Fog is a size value, not a second column.** Ask the Pocock test of each step: *can you
+      state the question precisely right now?* — not «can you answer it». No → the step's `Size`
+      cell reads `fog`, and the substance goes to `## Not yet specified` as **one area**. Because
+      fog and XS–XL share one cell, «the unformulated thing got sized anyway» stops being possible
+      to write down. Do NOT pre-chop fog into ticket-sized pieces; that's inventing structure for
+      something you haven't looked at yet.
+   5. **Size, don't score.** Size every non-fog step XS–XL per
+      [`../_shared/size-matrix.md`](../_shared/size-matrix.md). No RICE, no priority numbers, no
+      dates — order IS the prioritization.
+   6. **Existing state is respected.** A step whose `docs/features/<slug>/` already exists keeps
+      its real status (spec'd / building / shipped); never re-plan shipped work.
+   7. **Name the destination.** One sentence in `## Destination` for what is true about the product
+      once the last step ships. Write it before the steps and check it after: a step that moves
+      nothing toward that sentence is scope that snuck in.
+
+3. **Close the AFK questions in parallel.** Decomposition throws off two kinds of question. The
+   ones that need the owner's judgment («is this in scope», «which of these matters more») you ask
+   in step 4 — nobody can answer them for them. The ones that are just **lookup** («where does X
+   live», «what format does the exporter emit», «is there already a library for this», «do steps 3
+   and 5 actually touch the same file») are AFK work, and today nobody does them: they get guessed
+   at, and the guess becomes a dependency edge.
+   For each such question, spawn one subagent — `subagent_type: "general-purpose"` (or the host's
+   equivalent per [`../_shared/tool-adapters.md`](../_shared/tool-adapters.md)), tools **Read,
+   Grep, Glob, Bash, WebSearch, WebFetch** — **all in one message so they run concurrently**, one
+   agent per question. Wrap each with the worker preamble from
+   [`../_shared/agent-roster.md`](../_shared/agent-roster.md) and demand a fixed shape back:
+   **one line of answer + one citation** (`file:line` or a URL). Uncited → dropped, and the
+   question moves to `## Open decisions` with type `research`. Zero AFK questions → skip this step
+   and say so; do not manufacture questions to have something to fan out.
+
+4. **Review with the owner.** Present the draft **in prose** (destination + steps + fog + waves;
+   the mermaid goes to the file, never dumped raw to the terminal — same rule as `design`), calling
+   each step by its name rather than its id. Then **one `AskUserQuestion` call**: (a) steps to
+   merge/split/drop (multiSelect over flagged candidates + the questions step 3 could not close),
+   (b) confirm the wave layout or name what must move. Apply — **writing as you go**: copy
+   [`./templates/roadmap.md`](./templates/roadmap.md) to `docs/roadmap.md` (an existing roadmap is
+   edited in place, never re-bootstrapped) with the destination, then write each step row, edge and
+   wave **as soon as the owner's answer settles it**, never the whole file at the end
+   ([`../_shared/write-and-commit.md`](../_shared/write-and-commit.md) §1).
+
+5. **Ask whether the file is worth keeping.** If the pass surfaced **no fog** — every step is
+   sized, `## Not yet specified` is empty, `## Open decisions` is empty — then say so and put the
+   choice to the owner: a three-row file restating an already-clear plan is one more thing to keep
+   current, and the alternative is to build straight from `/sdd:specify <slug>`. **It is their
+   call, not a stop.** They want the file as a shared reference — write it. Say the tradeoff once,
+   plainly, and take the answer; never refuse to write a roadmap because the request was small or
+   clear. They decline → delete the `docs/roadmap.md` **this run created** (never a pre-existing
+   one), commit nothing, and hand off straight to `/sdd:specify <slug>`.
+
+6. **Complete.** Fill what is still placeholder in `docs/roadmap.md` (fog vocabulary, decisions so
+   far, the mermaid graph); set `updated_at`.
+
+7. **Structural self-check** — per [`../_shared/self-check.md`](../_shared/self-check.md), re-read
+   from disk, verify **6 items**:
+   1. Every step row carries a source anchor, **and the anchor resolves**: the named document
+      exists and the cited section is greppable in it (`grep -F "<section>" <doc>`). Text in the
+      column is not evidence — a source anchor nobody checked is how invented scope gets in.
+   2. **Every graph edge names two existing step ids**, and no step sits in a wave ≤ any of its
+      dependencies' waves. (There is no `Depends on` column to reconcile against: the graph is the
+      only place edges live, so an edge is wrong only by naming an id that isn't there or by
+      contradicting the waves.)
+   3. **`## Destination` is present and is one sentence** — not a bulleted list, not a paragraph of
+      goals. One sentence, or the section has failed at the only job it has.
+   4. Every zone named in the execution-path table exists as a real path (`test -e`) or is
+      explicitly marked `(new)`.
+   5. **Every closed enum holds.** `Size ∈ {XS, S, M, L, XL, fog}` — and every `fog` row points
+      into `## Not yet specified` and carries no XS–XL anywhere. `Status ∈ {idea, spec'd, building,
+      shipped}`, and every spec'd+ step links an existing `docs/features/<slug>/` (`test -d`). In
+      `## Open decisions`, `Type ∈ {research, prototype, grilling, task}` and `Owner ∈ {agent,
+      human}` — a role, never a person's name. The frontmatter carries exactly the template's keys,
+      none invented.
+   6. Zero dates outside `## Shipped` (`\b20\d\d-` scan) and `updated_at` = today.
+
+   Fix + re-check ≤2 cycles; surface the rest.
+
+8. **Commit + handoff.** After the self-check passes, commit per
+   [`../_shared/write-and-commit.md`](../_shared/write-and-commit.md) — one commit,
+   `roadmap: roadmap.md <what changed>`; an unresolved self-check item → no commit. **Invoked
+   in-flow** (a `specify` / `implement` / `ship` sync hook below) → don't commit here: the caller
+   commits `docs/roadmap.md` as its own document, after its own self-check, under its own message.
+   Then emit the **stage-handoff block** per [`../_shared/handoff.md`](../_shared/handoff.md)
+   (utility variant) — *What I did*
+   (incl. «self-check: 6/6 pass», the fog count and the commit SHA) + *Review* (`docs/roadmap.md`) + *Run next*:
+   **name the first unblocked step the way the file names it, then give the command on its own
+   line, ready to run** — `/sdd:specify <slug>` for that step, `/sdd:scaffold` when the first step
+   is the greenfield skeleton, or a recon pass on the top `## Not yet specified` area when the
+   first thing in the way is fog rather than work. When the run had no architecture map, add one
+   line: the zones are unverified, `/sdd:survey` then a re-run re-cuts the waves.
 
 ## Sync hooks (delivery keeps it current — anti-drift)
 
-- **`specify`** registers its feature on the roadmap and promotes the item to **Now** (outcome one-liner + link to the new `docs/features/<slug>/` + status). A brand-new feature with no prior candidate is added directly to Now.
-- **`ship`** moves the item to **Shipped** (date + link to the PR/changelog) and removes it from Now.
-- **`fix`** (optional — the user's call): a **wide** fix on a shipped feature (>5 files / cross-module)
-  may append a note to that feature's **Shipped** row — the date + a link to the
-  `docs/features/<slug>/_fixes/` record. Small fixes don't touch the roadmap.
-
-Because the pipeline stages themselves update the roadmap, it stays current without separate upkeep — the same mechanism GitHub's public roadmap uses (ship → mark shipped → close).
+- **`specify`** sets the step's `Status` to **spec'd** and links `docs/features/<slug>/`. A spec'd feature with no step row gets one appended (source
+  anchor = its spec). A step cannot go `spec'd` while its `Size` reads `fog` — specifying it *is*
+  what clears the fog, so the hook replaces `fog` with a real size in the same edit.
+- **`implement`** sets the step's `Status` to **building** at its start and commits that one-line
+  change (`implement: <slug> roadmap.md building`) before the first task.
+- **`ship`** sets `Status: shipped` and adds the date + PR link to **Shipped**.
+- Neither hook re-waves the graph — structure changes only happen here, with the owner.
 
 ## Definition of Done
 
-- `docs/roadmap.md` exists with the disclaimer + Now / Next / Later (+ Shipped), items at **outcome altitude**, each Now/Shipped item **linking** to its `docs/features/<slug>/` (no spec duplication).
-- Next is RICE-ordered; no dates anywhere; no feature-level detail in Later.
-- `updated_at` reflects the change.
+- `docs/roadmap.md` exists: a one-sentence `Destination`, the steps table (every row
+  source-anchored + sized XS–XL or `fog` + status), the fog vocabulary (`Not yet specified` ·
+  `Out of scope` · `Open decisions`), `Decisions so far` as gists-with-links, the dependency graph
+  that owns every edge, and execution waves that respect the graph with a named zone per parallel
+  step.
+- No scores, no dates outside Shipped; no XS–XL on a `fog` row; `updated_at` current.
 
 ## Anti-patterns
 
-- **A feature-and-date roadmap / a Gantt.** Items are outcomes/problems; dates are absent; the solution lives in the spec. This is the cardinal sin the research names as the biggest source of waste.
-- **Duplicating the spec** on the roadmap. Link to `docs/features/<slug>/`; the roadmap holds the *why*, not the *how*.
-- **Over-detailing Later.** Far-out items are directional one-liners — detailing them is fiction that goes stale.
-- **Roadmap-as-promise.** Keep the disclaimer; near-term is firm, far-term will change.
-- **Promoting to Now before `specify`.** Now = committed + spec'd; un-spec'd work stays in Next.
-- **Letting it rot.** The `specify`/`ship` hooks keep it live — don't bypass them with a stale hand-maintained list.
+- **A prioritization scorecard.** No RICE/effort-value math here — decomposition and order are
+  the deliverable. If the owner wants scoring, that's a separate conversation, not this file.
+- **A dated Gantt / roadmap-as-promise.** Zero dates outside Shipped; the disclaimer stays.
+- **Horizontal steps** («backend», «the UI», «testing») — steps are vertical increments.
+- **A roadmap with no destination.** Twelve rows and no sentence saying what they add up to. The
+  steps then can't be wrong, because there's nothing for them to be wrong about.
+- **Phantom dependencies.** An edge you can't justify in one line serializes parallelizable work.
+- **Same-wave conflicts.** Two steps touching one code zone in one wave = a guaranteed merge
+  conflict between lanes; the zone column exists to catch exactly this.
+- **Sizing the fog.** A one-line step marked `L`, `spec'd`, one edge — and underneath it nine
+  undecided things. The size was invented, the status was wrong, and the roadmap's unit was too
+  coarse to say so. `Size: fog` is the honest cell.
+- **Refusing the small request.** «This is one feature, you don't need a roadmap» is not an
+  answer — it is a two-step roadmap. Say the tradeoff, then do what the owner asks.
+- **Stopping on a missing architecture map.** The map sharpens the zones; the decomposition does
+  not depend on it. Mark the zones `(new)` and say so in the handoff.
+- **Restating a decision instead of linking it.** `## Decisions so far` is a gist plus a link to
+  where the decision actually lives (the ADR, the spec, the thread). A paragraph of solution
+  detail copied in here is a second source of truth that will drift.
+- **Delegating the decomposition.** A subagent has the same files and less context than you, and
+  it cannot have the exchange with the owner that the cut depends on. Fan out the lookups
+  (step 3), keep the judgment.
+- **Re-planning shipped work / duplicating specs.** Shipped rows are history; solution detail
+  lives in `docs/features/<slug>/`.
 
 ## References & template
 
-- [`./templates/roadmap.md`](./templates/roadmap.md) — the living-roadmap scaffold (disclaimer + Now/Next/Later/Shipped + RICE columns).
-- [`../_shared/ask-style.md`](../_shared/ask-style.md) — phrasing for capture/prioritize questions.
+- [`./templates/roadmap.md`](./templates/roadmap.md) — the decomposition scaffold.
+- [`../_shared/size-matrix.md`](../_shared/size-matrix.md) — XS–XL sizing heuristics.
+- [`../_shared/agent-roster.md`](../_shared/agent-roster.md) — the shared contract every fanned-out
+  question-closer follows.

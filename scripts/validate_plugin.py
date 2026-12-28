@@ -19,6 +19,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
+# The Agent Skills standard caps a skill's `description` at 1024 characters, and hosts enforce
+# it: Copilot CLI refuses a longer skill outright («Skill description must be at most 1024
+# characters»), so roadmap / glossary / config never loaded there through v2.5.0. The budget sits
+# below the cap to absorb parser differences and the next small addition.
+DESCRIPTION_BUDGET = 1000
 
 errors: list[str] = []
 checks = 0
@@ -33,6 +38,17 @@ def check(ok: bool, ok_msg: str, fail_msg: str) -> bool:
         print(f"  FAIL {fail_msg}")
         errors.append(fail_msg)
     return ok
+
+
+def flat(path: Path) -> str:
+    """Whitespace-normalised body, lowercased — for contract-phrase substring tests.
+
+    A contract phrase like «stage-handoff block» is prose, so a writer is free to
+    wrap it across a line. A raw substring test then fails on a purely typographic
+    choice, which is exactly what turned the v2.1.0 release red. Collapse every run
+    of whitespace to a single space before testing.
+    """
+    return " ".join(path.read_text().split()).lower()
 
 
 def load_json(rel: str):
@@ -62,6 +78,37 @@ def read_frontmatter(path: Path) -> dict[str, str]:
         if m:
             fm[m.group(1)] = m.group(2).strip()
     return fm
+
+
+def skill_description(path: Path) -> str:
+    """The frontmatter `description` as a YAML parser would read it — stdlib only.
+
+    CI runs this validator without PyYAML, so this is the same parse install.sh uses: a block
+    scalar (`>`, `|`, `>-`, `|-`) is its indented lines stripped and joined by one space, and a
+    one-line value is taken as is. For the folded descriptions the skills use, the length equals
+    what PyYAML returns (bar its trailing newline).
+    """
+    text = path.read_text()
+    if not text.startswith("---"):
+        return ""
+    end = text.find("\n---", 3)
+    block = text[3:end] if end != -1 else ""
+    parts: list[str] = []
+    in_desc = False
+    for line in block.splitlines():
+        if in_desc:
+            if line.startswith((" ", "\t")):
+                parts.append(line.strip())
+                continue
+            if not line.strip():
+                continue
+            break
+        if line.startswith("description:"):
+            value = line.partition(":")[2].strip()
+            if value not in (">", "|", ">-", "|-"):
+                return value
+            in_desc = True
+    return " ".join(parts)
 
 
 def main() -> int:
@@ -215,9 +262,28 @@ def main() -> int:
               f"skill '{base}' has a description",
               f"skill '{base}' has no/short description")
         check_profile(f"skill '{base}'", fm, require=True, require_agents=True)
+        # Skill frontmatter executes BEFORE any settings are read — a skill that pins an
+        # entitlement-gated tier hard-fails at skill start for every account without that tier
+        # (proven by the 1140b0c-era hard-fail). Judgment tier lives on the AGENTS + judgment_model.
+        check(fm.get("model") not in ("opus", "fable"),
+              f"skill '{base}' does not pin an entitlement-gated model tier",
+              f"skill '{base}' frontmatter pins model: {fm.get('model')} — skill frontmatter runs "
+              f"before settings, so accounts without that tier hard-fail; use `model: inherit` "
+              f"(judgment quality belongs to the agents / judgment_model)")
     check((skills_dir / "_shared").is_dir() and not (skills_dir / "_shared" / "SKILL.md").exists(),
           "_shared is reference-only (no SKILL.md)",
           "_shared is missing or contains a SKILL.md")
+
+    # --- Agent Skills limits: a description over the standard's cap makes hosts drop the skill ---
+    print("== Agent Skills limits ==")
+    for skill_md in sorted(skills_dir.glob("*/SKILL.md")):
+        base = skill_md.parent.name
+        n = len(skill_description(skill_md))
+        check(1 <= n <= DESCRIPTION_BUDGET,
+              f"skill '{base}' description is {n} chars (budget {DESCRIPTION_BUDGET})",
+              f"skill '{base}' description is {n} chars, budget is {DESCRIPTION_BUDGET} — the Agent "
+              f"Skills standard caps it at 1024 and Copilot CLI and other Agent Skills validators "
+              f"skip a longer skill entirely; cut prose, keep every trigger phrase")
 
     # --- agents: name + description ---
     print("== agents ==")
@@ -256,7 +322,8 @@ def main() -> int:
     # docs/features/<slug>/ folder (the skills/*/templates/ scaffolds link to those).
     print("== links ==")
     LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
-    LINK_ALLOW = {"./CONTEXT.md", "../spec.md", "../sad.md", "../data-model.md", "../tasks.json"}
+    LINK_ALLOW = {"./CONTEXT.md", "../spec.md", "../sad.md", "../data-model.md", "../tasks.json",
+                  "../ux-flows.md", "../screens.md"}
     LINK_ALLOW_PREFIX = ("../contracts/", "../adr/", "./features/")
     link_files = sorted(set(skill_glob + sorted((ROOT / "agents").glob("*.md")) + [ROOT / "README.md"]))
     n_links = 0
@@ -283,12 +350,11 @@ def main() -> int:
 
     # --- invocation form: the namespaced /sdd:<name>, never the hyphenated /sdd-<name> ---
     # The plugin ships skills (no commands/ dir), so Claude Code invokes them /sdd:<name>. The only
-    # legit /sdd- in the tree is the proof-run branch ref proof/sdd-notification-preferences and the
-    # `sdd-dashboard` MCP server / `~/.claude/sdd-dashboard/` state dir (a server name, not an
-    # invocation). We scan docs + the manifests (the v1.8.4 sweep missed plugin.json's description —
+    # legit /sdd- in the tree is the proof-run branch ref proof/sdd-notification-preferences.
+    # We scan docs + the manifests (the v1.8.4 sweep missed plugin.json's description —
     # that gap stays closed).
     print("== invocation form ==")
-    SDD_HYPHEN = re.compile(r"(?<!proof)/sdd-(?!dashboard)")
+    SDD_HYPHEN = re.compile(r"(?<!proof)/sdd-")
     form_files = link_files + [ROOT / ".claude-plugin" / "plugin.json", ROOT / ".claude-plugin" / "marketplace.json"]
     offenders: list[str] = []
     for f in sorted(set(form_files)):
@@ -306,7 +372,7 @@ def main() -> int:
     print("== handoff block ==")
     for skill_md in skill_specs:
         base = skill_md.parent.name
-        check("stage-handoff block" in skill_md.read_text(),
+        check("stage-handoff block" in flat(skill_md),
               f"skill '{base}' emits the stage-handoff block (the literal phrase is present)",
               f"skill '{base}' SKILL.md never says 'stage-handoff block' — every stage must end with «emit the stage-handoff block per _shared/handoff.md»")
 
@@ -318,7 +384,7 @@ def main() -> int:
     print("== structural self-check ==")
     for skill_md in skill_specs:
         base = skill_md.parent.name
-        check("structural self-check" in skill_md.read_text().lower(),
+        check("structural self-check" in flat(skill_md),
               f"skill '{base}' names its structural self-check",
               f"skill '{base}' SKILL.md never says 'structural self-check' — every skill must run "
               f"the checklist (or map its heavy verifier) per _shared/self-check.md")
@@ -337,7 +403,7 @@ def main() -> int:
     # new Claude-specific mechanism without a row there strands non-Claude users.
     print("== cross-tool mechanism coverage ==")
     adapters_text = (ROOT / "skills" / "_shared" / "tool-adapters.md").read_text()
-    MECHANISMS = ["AskUserQuestion", "TeamCreate", "Workflow", "subagent_type", "/clear"]
+    MECHANISMS = ["AskUserQuestion", "TeamCreate", "Workflow", "subagent_type", "/clear", "TaskCreate"]
     for mech in MECHANISMS:
         used_in = [s.parent.name for s in skill_specs if mech in s.read_text()]
         if not used_in:
@@ -363,6 +429,19 @@ def main() -> int:
                + ", ".join(dups)) if dups
               else f"taxonomy row `{row} …` is missing from _shared/surfaces.md (did it move/rename?)")
 
+    # --- the design-pipeline boundary stays declared in surfaces.md ---
+    # v2.0.0 moved screen-level design into the design skills (ux-flows.md / screens.md);
+    # surfaces.md carries the architecture ↔ design boundary (SAD keeps the UI-architecture
+    # decision, the design skills keep the screens). If either mention drops, the boundary was
+    # silently reverted to the pre-2.0 "no screen artifact" scope.
+    print("== design-pipeline boundary ==")
+    for token in ("screens.md", "ux-flows.md"):
+        check(token in surfaces_text,
+              f"_shared/surfaces.md names {token} (the design-pipeline boundary)",
+              f"_shared/surfaces.md never mentions '{token}' — the architecture ↔ design boundary "
+              f"(SAD keeps UI-architecture; screen-level design lives in the design skills' "
+              f"artifacts) must stay declared there")
+
     # --- architecture-map template shape: the machine-readable keys survey fills ---
     # implement's command-detection cascade reads test_cmd/lint_cmd from the map frontmatter and
     # design/others key freshness off reflects_commit — the template must keep declaring them.
@@ -375,15 +454,22 @@ def main() -> int:
               f"skills/survey/templates/architecture-map.md frontmatter lost the `{key}` key — "
               f"command-detection / staleness checks read it")
 
-    # --- model policy consistency: judgment_model is documented in both policy files ---
-    # The judgment_model settings key (opus|fable switch for the judgment agents) is defined in
-    # the settings doc and consumed per agent-roster's precedence — if either file drops the
-    # mention, the policy silently forks.
+    # --- model policy consistency: judgment_model is documented everywhere it matters ---
+    # The judgment_model settings key (open value-set switch for the judgment agents) is defined in
+    # the settings doc, consumed per agent-roster's precedence, and surfaced to users in the README —
+    # if any file drops the mention, the policy silently forks. Both policy files must also carry
+    # the "floor" rule (default-is-a-floor: never silently downgrade judgment below the session),
+    # so the rule can't vanish from one of them.
     print("== model policy ==")
-    for rel in ("skills/implement/references/settings.md", "skills/_shared/agent-roster.md"):
+    for rel in ("skills/implement/references/settings.md", "skills/_shared/agent-roster.md",
+                "README.md"):
         check("judgment_model" in (ROOT / rel).read_text(),
               f"{rel} documents judgment_model",
-              f"{rel} never mentions 'judgment_model' — the settings doc and the roster policy must both carry it")
+              f"{rel} never mentions 'judgment_model' — the settings doc, the roster policy and the README must all carry it")
+    for rel in ("skills/implement/references/settings.md", "skills/_shared/agent-roster.md"):
+        check("floor" in (ROOT / rel).read_text().lower(),
+              f"{rel} carries the judgment_model floor rule",
+              f"{rel} never says 'floor' — the default-is-a-floor rule (no silent judgment downgrade below the session) must stay in both policy files")
 
     # --- artifact language: the key is defined + the rule is threaded through every writer ---
     # The artifact_language settings key (en|uk prose switch for pipeline documents) is defined in
@@ -395,14 +481,83 @@ def main() -> int:
         check("artifact_language" in (ROOT / rel).read_text(),
               f"{rel} documents artifact_language",
               f"{rel} never mentions 'artifact_language' — the settings doc and the shared rule must both carry it")
-    ARTIFACT_WRITERS = ("specify", "clarify", "glossary", "design", "decide-adr", "sequences",
+    ARTIFACT_WRITERS = ("interview", "specify", "clarify", "glossary", "design", "decide-adr", "sequences",
                         "data-model", "api", "tasks", "plan-tests", "review", "ship", "fix",
-                        "roadmap", "survey")
+                        "roadmap", "survey", "design-system", "ux-flows", "screens")
     for name in ARTIFACT_WRITERS:
         check("artifact-language.md" in (ROOT / "skills" / name / "SKILL.md").read_text(),
               f"skills/{name}/SKILL.md points at _shared/artifact-language.md",
               f"skills/{name}/SKILL.md never mentions 'artifact-language.md' — every artifact-writing "
               f"skill must carry the language pointer")
+
+    # --- conversation language: configuration, never a hard-coded language ---
+    # The 2026-12-05 bug: ask-style.md pinned every question to one language and its examples
+    # carried that language into every run, so the agent switched language on each AskUserQuestion.
+    # (1) the conversation_language key is documented wherever it is defined or resolved; (2) no
+    # doc hard-codes «<language> throughout» again (tested on whitespace-collapsed text, so a line
+    # wrap can't hide it); (3) the files whose examples a model copies verbatim stay in ONE language
+    # — examples show the shape, not the language.
+    print("== conversation language ==")
+    for rel in ("skills/_shared/settings-file.md", "skills/_shared/ask-style.md",
+                "skills/_shared/handoff.md", "skills/implement/references/settings.md",
+                "skills/config/references/interview.md"):
+        check("conversation_language" in (ROOT / rel).read_text(),
+              f"{rel} documents conversation_language",
+              f"{rel} never mentions 'conversation_language' — the key must be named wherever the "
+              f"conversation language is defined or resolved")
+    THROUGHOUT = re.compile(r"\b(ukrainian|english) throughout\b")
+    pinned = [str(f.relative_to(ROOT)) for f in doc_pool + [ROOT / "README.md"]
+              if THROUGHOUT.search(flat(f))]
+    check(not pinned,
+          "no doc pins the conversation to one language («… throughout»)",
+          f"{', '.join(pinned)} hard-codes the conversation language («<language> throughout») — the "
+          f"language is configuration: conversation_language → _shared/ask-style.md §Language")
+    CYRILLIC = re.compile(r"[\u0400-\u04FF]")  # the Cyrillic block, as escapes
+    ask_text = (ROOT / "skills" / "_shared" / "ask-style.md").read_text()
+    if check("\n## Why" in ask_text,
+             "skills/_shared/ask-style.md keeps its `## Why` section (the example-scan boundary)",
+             "skills/_shared/ask-style.md lost its `## Why` heading — the Cyrillic scan of its examples "
+             "stops there, so a rename would silently change what is checked"):
+        example_texts = {
+            "skills/_shared/ask-style.md (before ## Why)": ask_text[:ask_text.index("\n## Why")],
+            "skills/design/references/ask-examples.md":
+                (ROOT / "skills" / "design" / "references" / "ask-examples.md").read_text(),
+            "skills/config/references/interview.md":
+                (ROOT / "skills" / "config" / "references" / "interview.md").read_text(),
+        }
+        for label, text in example_texts.items():
+            bad = [i for i, line in enumerate(text.splitlines(), 1) if CYRILLIC.search(line)]
+            check(not bad,
+                  f"{label} carries its question examples in one language (no Cyrillic)",
+                  f"{label} has Cyrillic on line(s) {bad[:8]} — question examples are copied verbatim, "
+                  f"so they must stay in one language (English) and show the shape, not the language")
+
+    # --- the language preamble: one source, stamped verbatim into every SKILL.md ---
+    # A model picks its reply language with its first words, before it opens any shared file, so
+    # the rule must already be in the skill (measured: 0/2 without, 2/2 with). The block lives once
+    # in _shared/language-preamble.md and scripts/sync_shared_blocks.py stamps it; the stamp format
+    # is imported from that script so it is defined once. A missing, stale, or misplaced copy fails.
+    print("== language preamble ==")
+    sys.dont_write_bytecode = True   # no scripts/__pycache__ left behind in the checkout
+    import sync_shared_blocks as ssb
+    try:
+        preamble = ssb.stamped_block()
+    except SystemExit as exc:
+        preamble = ""
+        check(False, "", f"language preamble source is broken: {exc}")
+    if preamble:
+        for skill_md in skill_specs:
+            base = skill_md.parent.name
+            text = skill_md.read_text()
+            m = ssb.region_re().search(text)
+            first_h2 = text.find("\n## ")
+            ok = (m is not None and m.group(0) == preamble
+                  and (first_h2 == -1 or m.start() < first_h2))
+            check(ok,
+                  f"skill '{base}' carries the current language preamble at its top",
+                  f"skill '{base}' SKILL.md is missing the language preamble, carries a stale copy, or "
+                  f"has it below its first `## ` section — edit skills/_shared/language-preamble.md "
+                  f"if needed, then run python3 scripts/sync_shared_blocks.py")
 
     # --- the route table is single-source in _shared/size-matrix.md + `.route` is threaded ---
     # The Routes table (quick/standard/full handoff behaviour) lives ONLY in size-matrix.md;
@@ -423,6 +578,101 @@ def main() -> int:
               f"{rel} mentions the .route artifact",
               f"{rel} never mentions '.route' — it writes or resolves the route and must name the artifact")
 
+    # --- the settings file: one canon, one create-anchor, one editor ---
+    # Three invariants that only prose holds up, so the validator holds them mechanically:
+    # (1) the README's copy of the template agrees with the canon key-for-key — README trims the
+    #     inline comments for width, so only key+value are compared, but a drifted DEFAULT there
+    #     is a lie in the most-read file; (2) exactly the six pipeline skills + config carry the
+    #     create step, identified by its bold anchor + a link to the canon — a seventh skill
+    #     growing its own create step, or one of the six losing it, is the regression that made
+    #     the file non-deterministic in the first place; (3) no file outside config/ offers to
+    #     SAVE a value into the settings file — creating is many skills' job, changing values is
+    #     config's alone, and that rule previously leaked (command-detection.md offered to save
+    #     the cmd_* keys).
+    print("== settings file invariants ==")
+    canon_text = (ROOT / "skills" / "_shared" / "settings-file.md").read_text()
+
+    def yaml_pairs(text: str) -> dict[str, str]:
+        block = re.search(r"```yaml\n(.*?)```", text, re.S)
+        if not block:
+            return {}
+        out = {}
+        for line in block.group(1).splitlines():
+            m = re.match(r"^([a-z_]+):\s*(.*?)\s*(?:#.*)?$", line)
+            if m:
+                out[m.group(1)] = m.group(2)
+        return out
+
+    canon_keys = yaml_pairs(canon_text[canon_text.index("## The documented frontmatter"):])
+    readme_text = (ROOT / "README.md").read_text()
+    readme_keys = yaml_pairs(readme_text[readme_text.index("### The settings file"):])
+    drift = sorted(k for k in set(canon_keys) | set(readme_keys)
+                   if canon_keys.get(k) != readme_keys.get(k))
+    check(bool(canon_keys) and not drift,
+          f"README's settings block matches the canon ({len(canon_keys)} keys, same defaults)",
+          f"README.md's settings YAML has drifted from skills/_shared/settings-file.md on: "
+          f"{', '.join(drift) if drift else '(no canon block found)'} — the README block must "
+          f"carry the same keys and the same default values (comments may be trimmed for width)")
+
+    CREATORS = ("interview", "survey", "roadmap", "scaffold", "specify", "implement", "config")
+    CREATE_ANCHOR = "**ensure the settings file"
+    for base in CREATORS:
+        body = flat(ROOT / "skills" / base / "SKILL.md")
+        check(CREATE_ANCHOR in body and "settings-file.md" in body,
+              f"skill '{base}' carries the settings create step (anchor + canon link)",
+              f"skill '{base}' lost the «**Ensure the settings file …**» step or its link to "
+              f"_shared/settings-file.md — the file must be created deterministically by all "
+              f"{len(CREATORS)} of {', '.join(CREATORS)}")
+    strays = [s.parent.name for s in skill_specs
+              if s.parent.name not in CREATORS and CREATE_ANCHOR in flat(s)]
+    check(not strays,
+          f"no skill outside the {len(CREATORS)} creators carries the create step",
+          f"skill(s) {', '.join(strays)} grew their own settings create step — the step belongs to "
+          f"{', '.join(CREATORS)} only; every other skill reads the file")
+
+    SAVE_OFFER = re.compile(
+        r"(offer to (save|write|persist|set)|save (them|it|these|the commands) to)[^\n]{0,60}sdd\.local\.md",
+        re.I)
+    editors = {ROOT / "skills" / "_shared" / "settings-file.md"}
+    leaks = [str(f.relative_to(ROOT)) for f in doc_pool
+             if f not in editors and "skills/config/" not in str(f) and SAVE_OFFER.search(f.read_text())]
+    check(not leaks,
+          "only config/ offers to save a value into .claude/sdd.local.md",
+          f"{', '.join(leaks)} offers to save a value into .claude/sdd.local.md — changing values "
+          f"belongs to the `config` skill alone; point the user at /sdd:config instead")
+
+    # --- install.sh can still extract the settings template from the canon ---
+    # install.sh writes .claude/sdd.local.md at install time (Codex/Cursor) by awk-extracting the
+    # yaml block + the «What each key does» section OUT of _shared/settings-file.md, deliberately
+    # keeping one copy of the template. That coupling is invisible: renaming a heading or adding a
+    # second ```yaml block there would silently produce an empty/wrong settings file. So run the
+    # installer's OWN awk programs here and assert they still yield both pieces.
+    print("== install.sh settings extraction ==")
+    import subprocess
+    canon = ROOT / "skills" / "_shared" / "settings-file.md"
+    installer_text = (ROOT / "install.sh").read_text()
+    progs = re.findall(r"\$\(awk '([^']+)' \"\$canon\"\)", installer_text)
+    if check(len(progs) == 2,
+             "install.sh carries the two awk extraction programs",
+             f"install.sh must extract the settings template from _shared/settings-file.md with two "
+             f"awk programs (found {len(progs)}) — did the extraction change shape?"):
+        try:
+            fm = subprocess.run(["awk", progs[0], str(canon)], capture_output=True, text=True, check=True).stdout
+            body = subprocess.run(["awk", progs[1], str(canon)], capture_output=True, text=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError) as exc:
+            fm = body = ""
+            check(False, "", f"running install.sh's awk extraction failed: {exc}")
+        check("interview_depth:" in fm and "judgment_model:" in fm
+              and "conversation_language:" in fm and fm.count(":") >= 26,
+              f"install.sh extracts the full settings frontmatter ({len(fm.splitlines())} lines)",
+              "install.sh's awk no longer extracts the documented frontmatter from "
+              "_shared/settings-file.md — check the `## The documented frontmatter` heading and "
+              "that it is still followed by exactly one ```yaml block")
+        check(body.startswith("## What each key does") and "**`interview_depth`**" in body,
+              f"install.sh extracts the «What each key does» body ({len(body.splitlines())} lines)",
+              "install.sh's awk no longer extracts the «What each key does» section from "
+              "_shared/settings-file.md — was the heading renamed or moved?")
+
     # --- no orphan in _shared/: every shared reference is pointed to by >=1 file ---
     print("== _shared no-orphan ==")
     for sf in sorted((ROOT / "skills" / "_shared").glob("*.md")):
@@ -430,75 +680,6 @@ def main() -> int:
         check(bool(referrers),
               f"_shared/{sf.name} is referenced by {len(referrers)} file(s)",
               f"_shared/{sf.name} is an orphan — nothing under skills/ or agents/ points to it")
-
-    # === dashboard: .mcp.json + server/ + dashboard/ + the `start` handshake skill ===
-    # The visual dashboard (the shipped "MCP exposure" feature) is opt-in but its files must
-    # stay structurally sound: the MCP server is declared correctly, the server/dashboard
-    # sources exist, the render libs are vendored (offline), and the `start` skill is the
-    # documented handshake. A missing piece silently breaks `/sdd:start` for everyone who opts in.
-    print("== dashboard (mcp server + ui) ==")
-    mcp_path = ROOT / ".mcp.json"
-    if check(mcp_path.exists(), ".mcp.json exists", ".mcp.json is missing (the dashboard MCP server is undeclared)"):
-        try:
-            mcp = json.loads(mcp_path.read_text())
-        except json.JSONDecodeError as exc:
-            mcp = None
-            check(False, "", f".mcp.json is not valid JSON: {exc}")
-        if mcp is not None:
-            srv = (mcp.get("mcpServers") or {}).get("sdd-dashboard")
-            check(isinstance(srv, dict),
-                  ".mcp.json declares the 'sdd-dashboard' server",
-                  ".mcp.json has no mcpServers.sdd-dashboard entry")
-            if isinstance(srv, dict):
-                check(srv.get("command") == "bun",
-                      ".mcp.json sdd-dashboard launches with `bun`",
-                      f".mcp.json sdd-dashboard command is {srv.get('command')!r}, expected 'bun'")
-                args = srv.get("args") or []
-                joined = " ".join(args) if isinstance(args, list) else str(args)
-                check("${CLAUDE_PLUGIN_ROOT}/server" in joined,
-                      ".mcp.json sdd-dashboard runs in ${CLAUDE_PLUGIN_ROOT}/server (not the plugin root)",
-                      ".mcp.json sdd-dashboard args must `--cwd ${CLAUDE_PLUGIN_ROOT}/server` — cwd is the plugin dir, never the project")
-                check("start" in args if isinstance(args, list) else False,
-                      ".mcp.json sdd-dashboard invokes the `start` package script",
-                      ".mcp.json sdd-dashboard args must end in the `start` script (bun run … start)")
-
-    # server/ sources — the seven modules + the Bun package manifest.
-    for rel in ("server/package.json", "server/server.ts", "server/state.ts",
-                "server/channel.ts", "server/paths.ts", "server/http.ts",
-                "server/frontmatter.ts", "server/watch.ts"):
-        check((ROOT / rel).exists(), f"{rel} exists", f"{rel} is missing")
-    # The server package must declare the MCP SDK dependency + a `start` script.
-    spkg = ROOT / "server" / "package.json"
-    if spkg.exists():
-        try:
-            pkg = json.loads(spkg.read_text())
-            check("@modelcontextprotocol/sdk" in (pkg.get("dependencies") or {}),
-                  "server/package.json depends on @modelcontextprotocol/sdk",
-                  "server/package.json is missing the @modelcontextprotocol/sdk dependency")
-            check(bool((pkg.get("scripts") or {}).get("start")),
-                  "server/package.json defines a `start` script",
-                  "server/package.json has no `start` script (the .mcp.json launch target)")
-        except json.JSONDecodeError as exc:
-            check(False, "", f"server/package.json is not valid JSON: {exc}")
-
-    # dashboard/ UI + vendored render libs (vendored, not CDN — offline reliability).
-    # mermaid stays vendored but is lazy-loaded by app.js (only when a ```mermaid
-    # block is actually rendered); redoc was dropped with the read-only dashboard.
-    for rel in ("dashboard/index.html", "dashboard/app.js", "dashboard/style.css",
-                "dashboard/vendor/marked.min.js", "dashboard/vendor/mermaid.min.js"):
-        check((ROOT / rel).exists(), f"{rel} exists", f"{rel} is missing")
-
-    # The `start` skill — the documented handshake (auto-discovered as a skill above, but
-    # its dashboard-specific contract must hold: it calls the handshake tool + gates on opt-in).
-    start_md = ROOT / "skills" / "start" / "SKILL.md"
-    if check(start_md.exists(), "skills/start/SKILL.md exists", "skills/start/SKILL.md is missing (the /sdd:start handshake)"):
-        start_text = start_md.read_text()
-        check("dashboard_handshake" in start_text,
-              "skills/start references the dashboard_handshake tool",
-              "skills/start/SKILL.md never mentions dashboard_handshake — the project-dir handover point")
-        check("dashboard_enabled" in start_text,
-              "skills/start gates on dashboard_enabled (opt-in)",
-              "skills/start/SKILL.md never mentions dashboard_enabled — it must gate on the opt-in flag")
 
     print()
     if errors:

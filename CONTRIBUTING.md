@@ -19,8 +19,16 @@ A skill lives in `skills/<name>/` and is the **source of truth** for its stage.
 
 ## Subagents
 
-Engine subagents live in `agents/*.md` with `name` / `description` / `model: inherit`
-frontmatter and a system prompt that instructs them to read upstream artifacts directly.
+Engine subagents live in `agents/*.md` with `name` / `description` / `model` / `effort`
+frontmatter and a system prompt that instructs them to read upstream artifacts directly. Each
+agent pins the **role-fit tier alias** per
+[`skills/_shared/agent-roster.md`](./skills/_shared/agent-roster.md) — `haiku` for scan, `sonnet`
+for execution, `opus` for judgment — overridable at dispatch (the `judgment_model` switch, the
+`model_<role>` keys, env). `install.sh` rewrites the generated Cursor agent copies to
+`model: inherit` and drops `model:` from the Copilot ones (they run on the session model); the
+generated Codex TOML carries no model at all. In the Copilot copies it also rewrites each MCP
+name in `tools:` (`mcp__<server>__<tool>`) to `<server>/*`, the form Copilot opens a server's
+tools for. Name a new MCP tool in `tools:` the Claude way and the rewrite follows.
 
 ## Before you open a PR
 
@@ -40,9 +48,6 @@ a fixed number.)
 ### Pre-PR checklist
 
 - [ ] **`python3 scripts/validate_plugin.py` passes** (exit 0).
-- [ ] **Server change? `cd server && bunx tsc --noEmit && bun test tests/` passes** — the same
-      gate CI's `server-tests` job runs (deterministic, no network; fixtures under
-      `server/tests/fixtures/`).
 - [ ] **One canonical source / DRY.** Shared logic — the Socratic machine, the critic, the size
       matrix, the ask-style, the surface taxonomy, the handoff block — lives once in
       `skills/_shared/`. Link to it with a relative path and keep only your per-skill *delta*; never
@@ -51,11 +56,24 @@ a fixed number.)
       detect what the repo uses, or name it «whatever your repo already uses».
 - [ ] **Every skill ends with the handoff block** ([`skills/_shared/handoff.md`](./skills/_shared/handoff.md))
       as its final step.
+- [ ] **Every skill opens with the language preamble** — the one deliberate copy of a `_shared/`
+      text. It lives in [`skills/_shared/language-preamble.md`](./skills/_shared/language-preamble.md);
+      `python3 scripts/sync_shared_blocks.py` stamps it under each `# Skill:` heading (a new skill
+      too). Never edit a stamped copy — edit the source and re-run the script; the validator fails
+      on a missing or stale copy.
 - [ ] **Invocation form is `/sdd:<name>`** — the namespaced form, never the hyphenated `/sdd-<name>`.
+- [ ] **A skill's `description` stays within 1000 characters.** The Agent Skills standard caps it at
+      1024 and Copilot CLI skips a longer skill entirely; the validator holds a 1000 budget. To get
+      under it, cut the prose — never a trigger phrase.
 - [ ] **Relative links resolve.** A `[text](./path.md)` target is a real file. The one exception is a
       template-runtime path (`../spec.md`, `../sad.md`, `../contracts/…`, …) that resolves only inside
       a generated `docs/features/<slug>/` folder — those are allowlisted in the validator.
 - [ ] **References in `references/`, templates in `templates/`** — one level deep, no nested folders.
+- [ ] **Skill frontmatter never pins an entitlement-gated tier** (`model: opus` / `model: fable`) —
+      frontmatter executes before any settings are read, so an account without that tier hard-fails
+      at skill start; skills declare `model: inherit` and the validator fails otherwise.
+- [ ] **No version-pinned model-capability claims** (like «only on Opus 4.8») — they rot with every
+      model release; phrase by tier / by what the resolved model supports.
 
 ### Behaviour evals (on-demand — NOT in CI)
 

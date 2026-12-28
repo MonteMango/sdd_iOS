@@ -2,8 +2,8 @@
 
 > **Reference-only.** Not a skill. Every backbone stage (`specify`, `design`, `tasks`, `implement`,
 > `review`, `ship`) — plus `fix` on any feature it touches — ends its final protocol step by
-> writing or replacing **its own** section here, in the same commit as its own primary artifact
-> (no separate commit). This exists because sub-agent usage is technically observable per dispatch,
+> writing or replacing **its own** section here, in its own last commit `<stage>: <slug> pipeline-log.md`
+> (one commit per document — [`write-and-commit.md`](./write-and-commit.md)). This exists because sub-agent usage is technically observable per dispatch,
 > but nothing before this persisted it — the only trace was terminal scrollback that may already be
 > closed. `ship` (and a **post-ship** `fix`) additionally compute a rollup from the sections present.
 > Mermaid check: N/A — this file defines no diagram.
@@ -175,6 +175,6 @@ capture path produced the figures without opening `tasks.json`.
 
 Every backbone stage's (+ `fix`'s) final protocol step ends with: «write/replace the **pipeline-log
 section** per [`pipeline-log.md`](./pipeline-log.md), then emit the stage-handoff block per
-[`handoff.md`](./handoff.md)» — the pipeline-log write happens in the same commit as the stage's own
-primary artifact, immediately before the handoff block, and that handoff's *Review before continuing*
+[`handoff.md`](./handoff.md)» — the pipeline-log is committed on its own, after the stage's other
+documents and immediately before the handoff block, and that handoff's *Review before continuing*
 list always includes `docs/features/<slug>/pipeline-log.md`.

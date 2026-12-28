@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# SDD installer for Codex CLI and Cursor (Claude Code installs natively via /plugin).
+# SDD installer for Codex CLI, Cursor and GitHub Copilot CLI (Claude Code installs natively
+# via /plugin; Copilot CLI can also install the plugin itself — see README).
 #
-# SKILL.md is the open Agent Skills format, so both tools run the repo's skills unchanged.
+# SKILL.md is the open Agent Skills format, so every target runs the repo's skills unchanged.
 # The script copies the skills/ + agents/ subtree VERBATIM under <skills-root>/sdd/ (the
 # relative cross-links between skills, _shared/ and agents/ keep resolving by construction),
 # prefixes every skill name with `sdd-` (the bare review/design/api would collide with
@@ -9,10 +10,12 @@
 # How each Claude-specific mechanism maps: skills/_shared/tool-adapters.md.
 #
 # Usage:
-#   install.sh <codex|cursor|claude> [--global] [--prefix DIR] [--ref REF] [--src DIR] [--uninstall]
+#   install.sh <codex|cursor|copilot|claude> [--global] [--prefix DIR] [--ref REF] [--src DIR] [--uninstall]
 #
-#   codex | cursor   target tool (claude just prints the native /plugin commands)
+#   codex | cursor | copilot   target tool (claude just prints the native /plugin commands)
+#   --tool TOOL      the same target tool, named form — `--tool codex` == `codex`
 #   --global         install under $HOME instead of the current directory
+#                    (copilot: the personal dirs under $COPILOT_HOME, default ~/.copilot)
 #   --prefix DIR     install under DIR (overrides --global and $PWD; mainly for testing)
 #   --ref REF        git ref of genkovich/sdd to download (default: main)
 #   --src DIR        install from a local checkout instead of downloading
@@ -30,11 +33,12 @@ warn() { printf 'warning: %s\n' "$*" >&2; }
 die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 TOOL=""
 PREFIX=""
+PREFIX_GIVEN=0
 GLOBAL=0
 REF="main"
 SRC=""
@@ -42,9 +46,16 @@ UNINSTALL=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    codex|cursor|claude) TOOL="$1" ;;
+    codex|cursor|copilot|claude) TOOL="$1" ;;
+    --tool)
+      shift
+      case "${1:?--tool needs codex|cursor|copilot|claude}" in
+        codex|cursor|copilot|claude) TOOL="$1" ;;
+        *) usage; die "--tool must be codex, cursor, copilot or claude (got: $1)" ;;
+      esac
+      ;;
     --global)    GLOBAL=1 ;;
-    --prefix)    shift; PREFIX="${1:?--prefix needs a directory}" ;;
+    --prefix)    shift; PREFIX="${1:?--prefix needs a directory}"; PREFIX_GIVEN=1 ;;
     --ref)       shift; REF="${1:?--ref needs a git ref}" ;;
     --src)       shift; SRC="${1:?--src needs a directory}" ;;
     --uninstall) UNINSTALL=1 ;;
@@ -54,7 +65,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-[ -n "$TOOL" ] || { usage; die "missing target tool: codex | cursor | claude"; }
+[ -n "$TOOL" ] || { usage; die "missing target tool: codex | cursor | copilot | claude"; }
 
 if [ "$TOOL" = "claude" ]; then
   cat <<'EOF'
@@ -73,14 +84,39 @@ fi
 case "$TOOL" in
   codex)  SKILLS_ROOT="$PREFIX/.agents/skills"; AGENTS_DIR="$PREFIX/.codex/agents" ;;
   cursor) SKILLS_ROOT="$PREFIX/.cursor/skills"; AGENTS_DIR="$PREFIX/.cursor/agents" ;;
+  copilot)
+    # A project reads .github/{skills,agents}; the personal dirs are $COPILOT_HOME/{skills,agents}
+    # (default ~/.copilot), so --global here is not a dot-dir of $HOME itself. --prefix still wins
+    # over --global, as for the other targets — even --prefix "$HOME".
+    if [ "$GLOBAL" = 1 ] && [ "$PREFIX_GIVEN" = 0 ]; then
+      SKILLS_ROOT="${COPILOT_HOME:-$HOME/.copilot}/skills"; AGENTS_DIR="${COPILOT_HOME:-$HOME/.copilot}/agents"
+    else
+      SKILLS_ROOT="$PREFIX/.github/skills"; AGENTS_DIR="$PREFIX/.github/agents"
+    fi
+    ;;
 esac
 
+# Remove only the agent files this script generates: one per agents/<name>.md in the given trees
+# (the agents/ copy it installed, or the source on a rollback). Never a bare sdd-* glob — for
+# copilot the agents dir is the repo's shared, committed .github/agents/.
+remove_agents() {
+  local dir f n
+  for dir in "$@"; do
+    [ -d "$dir" ] || continue
+    for f in "$dir"/*.md; do
+      [ -e "$f" ] || continue
+      n="$(basename "$f" .md)"
+      rm -f "$AGENTS_DIR/sdd-$n.toml" "$AGENTS_DIR/sdd-$n.md" "$AGENTS_DIR/sdd-$n.agent.md"
+    done
+  done
+}
+
 # --- idempotent clean (also the uninstall path) ------------------------------------------
+remove_agents "$SKILLS_ROOT/sdd/agents"
 rm -rf "${SKILLS_ROOT:?}/sdd"
-rm -f "$AGENTS_DIR"/sdd-*.toml "$AGENTS_DIR"/sdd-*.md
 
 if [ "$UNINSTALL" = 1 ]; then
-  log "uninstalled sdd from $PREFIX ($TOOL)"
+  log "uninstalled sdd ($TOOL) from $SKILLS_ROOT/sdd and $AGENTS_DIR"
   exit 0
 fi
 
@@ -91,11 +127,16 @@ fi
 CLEANUP_DIR=""
 INSTALL_DONE=0
 cleanup() {
-  if [ -n "$CLEANUP_DIR" ]; then rm -rf "$CLEANUP_DIR"; fi
   if [ "$INSTALL_DONE" != 1 ]; then
+    # the agent names come from the trees, so remove the agents before the trees go
+    if [ -n "$SRC" ]; then
+      remove_agents "$SKILLS_ROOT/sdd/agents" "$SRC/agents"
+    else
+      remove_agents "$SKILLS_ROOT/sdd/agents"
+    fi
     rm -rf "${SKILLS_ROOT:?}/sdd"
-    rm -f "$AGENTS_DIR"/sdd-*.toml "$AGENTS_DIR"/sdd-*.md
   fi
+  if [ -n "$CLEANUP_DIR" ]; then rm -rf "$CLEANUP_DIR"; fi
 }
 trap cleanup EXIT
 
@@ -120,6 +161,15 @@ fi
 if [ "$TOOL" = "codex" ] && [ -f "$HOME/.codex/config.toml" ] \
    && grep -q 'plugins."sdd@' "$HOME/.codex/config.toml" 2>/dev/null; then
   warn "a marketplace install of sdd is already registered in ~/.codex/config.toml — adding the script install too will list each skill twice (\$specify AND \$sdd-specify); pick one path (see README), or remove the marketplace plugin"
+fi
+# Copilot CLI reads its own project/personal skill dirs AND .agents/skills/ (where the codex
+# target writes), so a Copilot plugin install (`copilot plugin install sdd@sdd`, unprefixed
+# /sdd:specify) plus either script install doubles Copilot's list. Two script installs do not:
+# Copilot keeps one skill per name.
+copilot_home="${COPILOT_HOME:-$HOME/.copilot}"
+if { [ "$TOOL" = "copilot" ] || [ "$TOOL" = "codex" ]; } \
+   && ls -d "$copilot_home"/installed-plugins/*/sdd >/dev/null 2>&1; then
+  warn "a Copilot CLI plugin install of sdd is already present in $copilot_home/installed-plugins — adding the script install too makes Copilot list each skill twice (/sdd:specify AND sdd-specify); pick one path (see README), or run: copilot plugin uninstall sdd@sdd"
 fi
 
 # --- copy the subtree verbatim: <skills-root>/sdd/{skills,agents} ------------------------
@@ -156,6 +206,49 @@ if [ "$TOOL" = "cursor" ]; then
     sed -e "1,/^---\$/ s/^name: ${n}\$/name: sdd-${n}/" \
         -e "1,/^---\$/ s/^model: .*/model: inherit/" \
         "$agent_md" > "$out"
+    grep -q "^name: sdd-${n}\$" "$out" \
+      || die "agent rewrite failed for $agent_md (expected the exact line 'name: ${n}')"
+    n_agents=$((n_agents + 1))
+  done
+elif [ "$TOOL" = "copilot" ]; then
+  for agent_md in "$SRC"/agents/*.md; do
+    n="$(basename "$agent_md" .md)"
+    out="$AGENTS_DIR/sdd-${n}.agent.md"
+    # Frontmatter only: prefix the name; drop model (a Claude tier name, not a Copilot model id —
+    # without it the agent runs on the session model) and effort/color (Copilot ignores both with
+    # an "unknown field" warning). Copilot maps Read/Grep/Glob/Bash/… in `tools:` itself, but not
+    # Claude's MCP names (`mcp__<server>__<tool>`): an agent listing those gets no MCP tool at all.
+    # Copilot 1.0.129 opened a server's tools for `<server>/*` (and `<server>/<tool>`), not for the
+    # bare `<server>`. So each `mcp__<server>__<tool>` entry becomes `<server>/*` (deduplicated,
+    # order kept). That works when the server is named the same in Copilot as in Claude Code.
+    sed -e "1,/^---\$/ s/^name: ${n}\$/name: sdd-${n}/" \
+        -e "1,/^---\$/ {/^model: /d; /^effort: /d; /^color: /d;}" \
+        "$agent_md" \
+      | awk '
+          NR == 1 && $0 == "---" { fm = 1; print; next }
+          fm && $0 == "---" { fm = 0; print; next }
+          fm && /^tools:/ && /mcp__/ {
+            n = split(substr($0, 7), items, ",")
+            line = ""
+            for (i = 1; i <= n; i++) {
+              t = items[i]
+              sub(/^[ \t]+/, "", t)
+              sub(/[ \t]+$/, "", t)
+              if (t == "") continue
+              if (substr(t, 1, 5) == "mcp__") {
+                s = substr(t, 6)
+                j = index(s, "__")
+                if (j > 1) t = substr(s, 1, j - 1) "/*"
+              }
+              if (t in seen) continue
+              seen[t] = 1
+              line = line (line == "" ? "" : ", ") t
+            }
+            print "tools: " line
+            next
+          }
+          { print }
+        ' > "$out"
     grep -q "^name: sdd-${n}\$" "$out" \
       || die "agent rewrite failed for $agent_md (expected the exact line 'name: ${n}')"
     n_agents=$((n_agents + 1))
@@ -224,6 +317,57 @@ fi
 
 # --- summary -------------------------------------------------------------------------------
 INSTALL_DONE=1
+
+# --- project settings file -----------------------------------------------------------------
+# Codex CLI, Cursor and Copilot CLI install into the PROJECT directory, so the installer is
+# standing in the repo the pipeline will run against — it can put .claude/sdd.local.md there and
+# be done, which is what makes the settings deterministic without a host hook (Claude Code has no
+# "plugin installed" event, SessionStart would fire in every repo, and Codex has no hooks at all;
+# the six creating skills cover the Claude path in pure markdown).
+# Skipped for --global: $HOME is not a project, and a settings file there configures nothing.
+# Never overwrites an existing file, and --uninstall never removes it (it is the user's config).
+SETTINGS_NOTE=""
+if [ "$PREFIX" != "$HOME" ]; then
+  settings_file="$PREFIX/.claude/sdd.local.md"
+  canon="$SRC/skills/_shared/settings-file.md"
+  if [ -f "$settings_file" ]; then
+    SETTINGS_NOTE="kept (already present)"
+  elif [ -f "$canon" ]; then
+    # Extract the two canonical pieces from _shared/settings-file.md — never a second copy of
+    # the template in this script, which would drift the moment a key is added.
+    fm="$(awk '/^## The documented frontmatter/{f=1} f&&/^```yaml$/{y=1;next} y&&/^```$/{exit} y' "$canon")"
+    body="$(awk '/^## What each key does$/{f=1;print;next} f&&/^## /{exit} f' "$canon")"
+    # The installer knows the host with certainty ($TOOL) — a stronger signal than anything
+    # config's detection can infer — so it writes the host-correct values straight away instead
+    # of leaving Claude defaults for config to clamp on the first run. TeamCreate and Workflow
+    # are Claude Code-only (skills/_shared/tool-adapters.md).
+    fm="$(printf '%s\n' "$fm" | sed \
+      -e "s|^team_mode: .*|team_mode: false           # set by install.sh ($TOOL): TeamCreate is Claude Code-only|" \
+      -e "s|^workflow_mode: .*|workflow_mode: off         # set by install.sh ($TOOL): Workflow is Claude Code-only|" \
+      -e "s|^max_parallel_agents: .*|max_parallel_agents: 1     # set by install.sh ($TOOL): no parallel host mechanism|")"
+    if [ -n "$fm" ] && [ -n "$body" ] && mkdir -p "$PREFIX/.claude" 2>/dev/null; then
+      {
+        printf -- '---\n%s\n---\n\n' "$fm"
+        # shellcheck disable=SC2016  # `$sdd-config` is literal prose, not an expansion
+        printf '# SDD settings\n\nPer-project, per-developer, gitignored. Run `sdd-config` from the `/` menu (Cursor, Copilot CLI)\n/ `$sdd-config` (Codex) to change a value — it patches keys in place and keeps your comments.\n\n'
+        printf '%s\n' "$body"
+      } > "$settings_file" && SETTINGS_NOTE="created with documented defaults, ${TOOL}-clamped parallelism"
+    fi
+  fi
+  if [ -z "$SETTINGS_NOTE" ]; then
+    warn "could not write $settings_file (template missing or unwritable) — the skills create it on their first run instead"
+  fi
+  # .gitignore: both entries are per-developer and must never be committed.
+  if [ -n "$SETTINGS_NOTE" ]; then
+    gitignore="$PREFIX/.gitignore"
+    touch "$gitignore" 2>/dev/null || true
+    if [ -w "$gitignore" ]; then
+      grep -qxF '.claude/*.local.md' "$gitignore" || printf '%s\n' '.claude/*.local.md' >> "$gitignore"
+      grep -qxF '.worktrees/'        "$gitignore" || printf '%s\n' '.worktrees/'        >> "$gitignore"
+    fi
+  fi
+fi
+
 log ""
 log "installed sdd ($TOOL):"
 log "  skills  → $SKILLS_ROOT/sdd  (${n_skills} skills)"
@@ -233,6 +377,10 @@ fi
 case "$TOOL" in
   codex)  log "  invoke  → type \$sdd-… in codex, e.g. \$sdd-specify <slug>" ;;
   cursor) log "  invoke  → type / in the chat and pick sdd-…, e.g. sdd-specify" ;;
+  copilot) log "  invoke  → type / in copilot and pick sdd-…, e.g. sdd-specify" ;;
 esac
+if [ -n "$SETTINGS_NOTE" ]; then
+  log "  config  → $PREFIX/.claude/sdd.local.md  (${SETTINGS_NOTE})"
+fi
 log "  mapping → $SKILLS_ROOT/sdd/skills/_shared/tool-adapters.md"
 log "  remove  → re-run with --uninstall (re-running install is also safe: it cleans first)"

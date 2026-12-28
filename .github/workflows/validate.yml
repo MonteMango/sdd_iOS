@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v*']
 
 jobs:
   validate:
@@ -30,27 +31,6 @@ jobs:
           bash -n install.sh
           shellcheck install.sh
 
-  # deterministic runtime tests for the dashboard MCP server (state derivation,
-  # path-security boundary, command allowlist) — no network, committed fixtures.
-  server-tests:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: server
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: oven-sh/setup-bun@v2
-
-      - name: Install (frozen lockfile)
-        run: bun install --frozen-lockfile
-
-      - name: Typecheck
-        run: bunx tsc --noEmit
-
-      - name: Tests
-        run: bun test tests/
-
   # matrix incl. macos-latest: BSD sed/find/wc differ from GNU — a cheap guard against
   # installer regressions that only bite on a Mac.
   smoke-install:
@@ -65,7 +45,7 @@ jobs:
         with:
           python-version: "3.x"   # tomllib needs 3.11+; macos system python can be older
 
-      - name: Smoke-install codex + cursor (install → assert → re-run → uninstall)
+      - name: Smoke-install codex + cursor + copilot (install → assert → re-run → uninstall)
         shell: bash
         run: |
           set -x
@@ -73,14 +53,20 @@ jobs:
           # require touching this workflow
           n_skills=$(find skills -mindepth 2 -maxdepth 2 -name SKILL.md | wc -l | tr -dc '0-9')
           n_agents=$(find agents -maxdepth 1 -name '*.md' | wc -l | tr -dc '0-9')
-          test "$n_skills" -ge 16 && test "$n_agents" -ge 9
-          for tool in codex cursor; do
+          test "$n_skills" -ge 16
+          test "$n_agents" -ge 9
+          for tool in codex cursor copilot; do
             prefix=$(mktemp -d)
             ./install.sh "$tool" --src . --prefix "$prefix"
             case "$tool" in
-              codex)  skills="$prefix/.agents/skills"; agents="$prefix/.codex/agents" ;;
-              cursor) skills="$prefix/.cursor/skills"; agents="$prefix/.cursor/agents" ;;
+              codex)   skills="$prefix/.agents/skills"; agents="$prefix/.codex/agents" ;;
+              cursor)  skills="$prefix/.cursor/skills"; agents="$prefix/.cursor/agents" ;;
+              copilot) skills="$prefix/.github/skills"; agents="$prefix/.github/agents" ;;
             esac
+            # a user's own sdd-* files next to ours must survive re-runs and uninstall — for
+            # copilot the agents dir is the repo's shared, committed .github/agents/
+            printf 'mine\n' > "$agents/sdd-mine.md"
+            printf 'mine\n' > "$agents/sdd-mine.agent.md"
             # the subtree is verbatim: skills renamed sdd-*, _shared + agents docs intact
             grep -q '^name: sdd-specify$' "$skills/sdd/skills/specify/SKILL.md"
             test "$(grep -rl '^name: sdd-' "$skills"/sdd/skills/*/SKILL.md | wc -l | tr -dc '0-9')" -eq "$n_skills"
@@ -101,10 +87,35 @@ jobs:
               assert d["sandbox_mode"] == want, (f.name, d["sandbox_mode"])
           print(f"{len(files)} agent TOMLs OK")
           EOF
+            elif [ "$tool" = copilot ]; then
+              # <name>.agent.md; model/effort/color dropped (Copilot warns on effort/color, and a
+              # Claude tier name is not a Copilot model id); the tools line is kept, except that
+              # Claude MCP names (mcp__<server>__<tool>) become <server>/* — Copilot gives an agent
+              # no MCP tool for the Claude names, nor for a bare <server>
+              grep -q '^name: sdd-reviewer$' "$agents/sdd-reviewer.agent.md"
+              grep -q '^tools: ' "$agents/sdd-reviewer.agent.md"
+              if grep -qE '^(model|effort|color):' "$agents"/sdd-*.agent.md; then
+                echo "FAIL: copilot agent kept model/effort/color"; exit 1
+              fi
+              pk_tools=$(grep -m1 '^tools:' "$agents/sdd-pen-keeper.agent.md")
+              case "$pk_tools" in *'pencil/*'*) ;; *) echo "FAIL: pen-keeper has no pencil/*"; exit 1 ;; esac
+              for src in agents/*.md; do
+                n=$(basename "$src" .md)
+                want=$(grep -m1 '^tools:' "$src" || true)
+                got=$(grep -m1 '^tools:' "$agents/sdd-$n.agent.md" || true)
+                case "$want" in
+                  *mcp__*)
+                    case "$got" in *mcp__*) echo "FAIL: sdd-$n kept Claude MCP names"; exit 1 ;; esac ;;
+                  *)
+                    test "$got" = "$want" || { echo "FAIL: sdd-$n tools line changed"; exit 1; } ;;
+                esac
+              done
+              test "$(ls "$agents"/sdd-*.agent.md | grep -vc 'sdd-mine' | tr -dc '0-9')" -eq "$n_agents"
+              grep -q '(copilot)' "$prefix/.claude/sdd.local.md"
             else
               grep -q '^name: sdd-reviewer$' "$agents/sdd-reviewer.md"
               grep -q '^model: inherit$' "$agents/sdd-reviewer.md"
-              test "$(ls "$agents"/sdd-*.md | wc -l | tr -dc '0-9')" -eq "$n_agents"
+              test "$(ls "$agents"/sdd-*.md | grep -vc 'sdd-mine' | tr -dc '0-9')" -eq "$n_agents"
             fi
             # idempotency: a second run cleans first and converges to the same layout
             ./install.sh "$tool" --src . --prefix "$prefix"
@@ -121,5 +132,50 @@ jobs:
             ./install.sh "$tool" --src . --prefix "$prefix"
             ./install.sh "$tool" --prefix "$prefix" --uninstall
             test ! -e "$skills/sdd"
-            if ls "$agents"/sdd-* 2>/dev/null; then echo "FAIL: agents not removed"; exit 1; fi
+            leftover=$(find "$agents" -name 'sdd-*' ! -name 'sdd-mine.*' | wc -l | tr -dc '0-9')
+            test "$leftover" -eq 0 || { echo "FAIL: agents not removed"; exit 1; }
+            test -f "$agents/sdd-mine.md" || { echo "FAIL: a user's sdd-mine.md was deleted"; exit 1; }
+            test -f "$agents/sdd-mine.agent.md" || { echo "FAIL: a user's sdd-mine.agent.md was deleted"; exit 1; }
+          done
+
+      - name: Smoke-install copilot --global (personal dirs under $COPILOT_HOME, no settings file)
+        shell: bash
+        run: |
+          set -x
+          home=$(mktemp -d)
+          HOME="$home" ./install.sh copilot --global --src .
+          grep -q '^name: sdd-specify$' "$home/.copilot/skills/sdd/skills/specify/SKILL.md"
+          test -f "$home/.copilot/agents/sdd-reviewer.agent.md"
+          test ! -e "$home/.claude"
+          test ! -e "$home/.github"
+          HOME="$home" ./install.sh copilot --global --uninstall
+          test ! -e "$home/.copilot/skills/sdd"
+          if ls "$home/.copilot/agents"/sdd-* 2>/dev/null; then echo "FAIL: agents not removed"; exit 1; fi
+          # COPILOT_HOME moves the personal dirs — and nothing lands in ~/.copilot then
+          ch=$(mktemp -d)
+          HOME="$home" COPILOT_HOME="$ch" ./install.sh copilot --global --src .
+          test -f "$ch/skills/sdd/skills/specify/SKILL.md"
+          test -f "$ch/agents/sdd-critic.agent.md"
+          test ! -e "$home/.copilot/skills/sdd"
+          if ls "$home/.copilot/agents"/sdd-* 2>/dev/null; then echo "FAIL: wrote to ~/.copilot despite COPILOT_HOME"; exit 1; fi
+          # --prefix wins over --global, even --prefix "$HOME": the project layout, not ~/.copilot
+          home2=$(mktemp -d)
+          HOME="$home2" ./install.sh copilot --global --prefix "$home2" --src .
+          test -f "$home2/.github/skills/sdd/skills/specify/SKILL.md"
+          test ! -e "$home2/.copilot"
+
+      - name: Collision warning (a Copilot plugin install + a script install)
+        shell: bash
+        run: |
+          set -x
+          # Copilot lists a plugin install and a script install side by side (specify AND
+          # sdd-specify): copilot and codex (Copilot reads .agents/skills/) warn; cursor doesn't
+          ch=$(mktemp -d)
+          mkdir -p "$ch/installed-plugins/sdd/sdd"
+          for tool in copilot codex cursor; do
+            prefix=$(mktemp -d)
+            COPILOT_HOME="$ch" ./install.sh "$tool" --src . --prefix "$prefix" 2> "$prefix.err"
+            if grep -q 'Copilot CLI plugin install of sdd' "$prefix.err"; then warned=1; else warned=0; fi
+            if [ "$tool" = cursor ]; then want=0; else want=1; fi
+            test "$warned" -eq "$want" || { echo "FAIL: $tool warned=$warned, want $want"; exit 1; }
           done
