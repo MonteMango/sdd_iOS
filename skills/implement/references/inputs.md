@@ -12,6 +12,19 @@ The loaded `tasks.json` must satisfy the shape from the `tasks` skill:
 - each task: `id` (unique), `title`, `layer`, `deps` (array of existing ids), `acs` (array), `dod` (string), `files_hint` (array).
 - `deps` forms a DAG (no cycles) — verified in step 4. A cycle is a hard error: report the cycle and stop (it is a `tasks` bug, not an `implement` one).
 
+## Unhandled review findings (step 1a)
+
+`review` writes each **Fix now** finding as a task into `tasks.json` and cites it in the review record as the literal token `Fix now → T<id>`. `implement` never trusts that this happened — it checks, because the review may have run in another session, or been written before this rule existed.
+
+1. **Find the most recent record.** List `docs/features/<slug>/_review/review-<date>[-N].md`. Most recent = the latest `<date>`; on that date, the highest `-N` suffix (no suffix counts as 1). No `_review/` directory or no record → skip step 1a.
+2. **Collect its Fix now resolutions.** Every findings-table row (stage 1 and stage 2 — a `PASS` verdict can still carry stage-2 Fix now findings) whose Resolution says Fix now.
+3. **Classify each:**
+   - `Fix now → T<id>` and `T<id>` exists in `tasks.json` → **fine**, whatever its status — an unfinished task is queued for this run like any other task. Not a warning.
+   - `Fix now → T<id>` and `T<id>` is **not** in `tasks.json` → **gap** (missing task).
+   - Fix now with no parseable `T<id>` citation (free-text resolution, e.g. a pre-rule record) → **gap** (unverifiable).
+4. **Any gap → warn loudly and ask** via `AskUserQuestion`, listing each gap (finding #, its text, its `file:line`): **Create the missing task(s) now** (append them exactly as `review` step 4 does — next numeric id, `deps: []`, a `tracker.md` row — **and rewrite that finding's Resolution cell in the review record to `Fix now → T<new id>`**, so the next run finds the citation resolved instead of raising the same gap again; then continue) / **Proceed anyway** (the user says it was handled another way; record that in the summary). Never pick either answer on the user's behalf. Never report "nothing to do" while a gap is open.
+5. **Unattended run** (no user available to answer) → **halt** before building the DAG and report every gap. Halting is the only safe default; proceeding would reproduce the silent false-"done".
+
 ## Scaffold task sets (from `survey` greenfield)
 
 A `tasks.json` with `slug: "_scaffold"` and `layer: scaffold` tasks comes from `survey`'s greenfield foundation (not from `tasks`). These tasks have **no feature `acs`** — they create the project skeleton (structure, baseline module, test harness, migration tooling, CI, conventions doc). Handle them specially:

@@ -86,8 +86,10 @@ Rules for filling it:
   - **`full`** — normal forward handoff; **never** print an `↳ or` skip line.
   Missing `.route` → `standard`. The route steers handoffs only — a stage invoked directly always
   runs.
-- **Loop-back** (`review → implement` on `CHANGES REQUESTED`): **no `/clear`** — you stay in context
-  to iterate; *Run next* = `/sdd:implement <slug>` (fix), then re-review the changed surface.
+- **Loop-back** (`review → implement` on `CHANGES REQUESTED`): *Run next* = `/sdd:implement <slug>`
+  (fix), then re-review the changed surface. `review` step 4 already wrote every Fix now finding into
+  `tasks.json`, so this loop-back does not depend on the conversation staying open — `/clear` is
+  safe here as on any forward handoff, and `implement` in a new session finds the same work.
 - **Terminal** (`ship`): there is no `/sdd` successor. *Run next* becomes **Done** — the PR command/URL
   + «merging to main is your call»; still print *What I did* + *Review* (the changelog + PR).
 - **Utility** (`classify-size`, `glossary`, `decide-adr`, `roadmap`, `fix`): called ad-hoc, not a
@@ -111,7 +113,7 @@ Rules for filling it:
 | `tasks` | `tasks/` + `tasks.json` | `/sdd:plan-tests <slug>` ↳ then `/sdd:implement <slug>` |
 | `plan-tests` | `test-plan.md` (or `spec.md` `## Test plan` for XS/S) | `/sdd:implement <slug>` |
 | `implement` | the committed diff (code + tests) + `tasks/tracker.md` | `/sdd:review <slug>` |
-| `review` | `_review/review-<date>.md` | `/sdd:ship <slug>` (PASS) · `/sdd:implement <slug>` (CHANGES, no `/clear`) |
+| `review` | `_review/review-<date>.md` (+ `tasks.json` / `tasks/tracker.md` for Fix now tasks) | `/sdd:ship <slug>` (PASS) · `/sdd:implement <slug>` (CHANGES — the fixes are already tasks on disk) |
 | `ship` | `CHANGELOG` + the PR | **Done** — PR command/URL; merge is your call |
 | `classify-size` | `.size` + `.route` | resume — e.g. `/sdd:specify <slug>` |
 | `glossary` | `CONTEXT.md` | resume — e.g. `/sdd:design <slug>` |
@@ -128,8 +130,8 @@ the `↳ or` inverts), on `full` the `↳ or` line is dropped — per the *Route
   without it has regressed.
 - **Real paths, not descriptions.** «the SAD» is not reviewable; `docs/features/<slug>/sad.md` is.
 - **The next command is copy-ready** — `/sdd:<name> <slug>` in a fenced block, slug substituted.
-- **`/clear` only where it's correct** — mandatory on a forward backbone handoff, omitted on a
-  loop-back (you're iterating), optional after a utility.
+- **`/clear` only where it's correct** — mandatory on a forward backbone handoff, safe but not
+  required on a loop-back (the findings are already tasks on disk), optional after a utility.
 - **Format canonical here** — a skill that hand-rolls its own block shape has duplicated the contract.
 
 ## Where each skill calls this
