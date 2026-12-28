@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
+SEMVER = re.compile(r"^\d+\.\d+\.\d+(-ios\.\d+)?$")  # -ios.N = this fork's release on top of upstream X.Y.Z
 # The Agent Skills standard caps a skill's `description` at 1024 characters, and hosts enforce
 # it: Copilot CLI refuses a longer skill outright («Skill description must be at most 1024
 # characters»), so roadmap / glossary / config never loaded there through v2.5.0. The budget sits
@@ -126,7 +126,7 @@ def main() -> int:
     version = plugin.get("version", "")
     desc = plugin.get("description", "")
     check(name == "sdd", "plugin name is 'sdd'", f"plugin name is {name!r}, expected 'sdd'")
-    check(bool(SEMVER.match(version)), f"plugin version {version!r} is semver", f"plugin version {version!r} is not semver X.Y.Z")
+    check(bool(SEMVER.match(version)), f"plugin version {version!r} is semver", f"plugin version {version!r} is not semver X.Y.Z[-ios.N]")
     check(len(desc) >= 50, f"plugin description present ({len(desc)} chars)", f"plugin description too short ({len(desc)} chars)")
     check(bool(plugin.get("license")), "plugin declares a license", "plugin.json has no license")
     auth = plugin.get("author")
